@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Metro Launcher</string>
+    <string name="message_hub_name">Message Hub</string>
+    <string name="settings_name">Metro Settings</string>
+    <string name="accessibility_service_label">Metro Message Hub Notifications</string>
+    <string name="accessibility_service_description">Captures incoming notifications on Android 4.2.2 so they appear in the Metro Launcher Message Hub and live tile.</string>
+</resources>
