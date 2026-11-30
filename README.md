@@ -1,50 +1,23 @@
 # MetroSuite for Android 4.2.2 Tablets
 
-A Metro / Windows Phone 8 / Windows 8 inspired Android 4.2.2 (API 17) tablet suite built on a separate `metro-suite` branch without modifying MetroTrain.
+A complete Metro / Windows Phone 8 / Windows 8 inspired Android 4.2.2 (API 17) tablet app suite built on the `metro-suite` branch without touching MetroTrain.
 
-All three apps share:
+All 8 apps share:
 - **Zanfardino Sans Light** typography (`ZanfardinoSans-Light.ttf`)
 - **20 Windows Phone 8 / Metro accent colour schemes** + **Dark / Light** background themes
 - **Cross-app theme sync** (`com.metrosuite.ACTION_THEME_CHANGED`)
-- Pure **Android 4.2.2 (API 17)** compilation (`android-17/android.jar`, DEX `035`, APK Signature Scheme v1 JAR signing)
+- Pure **Android 4.2.2 (API 17)** compilation (`android-17/android.jar`, Dalvik DEX `035`, APK Signature Scheme v1 JAR signing)
 
-## Included Deliverables
+## Included APKs (`releases/`)
 
-### 1. Metro Launcher (`releases/MetroLauncher.apk`)
-- **Portrait (Windows Phone 8)**:
-  - Vertical scrolling 4-column Live Tile grid (`Small 1x1`, `Medium 2x2`, `Wide 4x2`)
-  - Live Clock/Date/Battery tile & Live Messaging Hub tile with unread counter + preview snippet
-  - Long-press tiles to resize, reorder, customize per-tile accent colour, or unpin
-  - Horizontal swipe (or circular WP8 `→` arrow) to the **WP8 App List** with search, accent letter squares, and the iconic **4-column A–Z Jump Grid** overlay
-- **Landscape (Windows 8 Desktop)**:
-  - Windows 8 Desktop workspace with customizable geometric Metro wallpaper, solid colour, or Gallery photo
-  - Desktop shortcut columns + bottom-docked **Windows 8 Taskbar** (4-pane Start button, pinned quick-launch icons, live Message Hub unread badge, Wi-Fi/Battery/Clock/Date System Tray)
-  - Full-screen **Windows 8 Start Screen** overlay (horizontal scrolling tile groups + horizontal All Apps view)
-  - Slide-in right-edge **Windows 8 Charms Bar** (Search, Messages, Start, Theme, Settings)
-- **Built-in Message Hub (Android 4.2.2 Compatible)**:
-  - Captures app notifications on API 17 using an `AccessibilityService` (`TYPE_NOTIFICATION_STATE_CHANGED`, inflating `RemoteViews` to extract titles/bodies and preserving `PendingIntent`s & Jelly Bean action buttons)
-  - Native SMS conversation threads with **direct inline SMS reply** (`SmsManager`) and quick-reply launcher for third-party apps
+1. **`MetroLauncher.apk`** — Portrait Windows Phone 8 Start Screen & App List + Landscape Windows 8 Desktop (Taskbar, Start Screen overlay, Charms Bar) + Android 4.2.2 Message Hub (`AccessibilityService` notifications + inline SMS reply)
+2. **`MetroKeyboard.apk`** / **`MetroKeyboard-en.apk`** (2.5 MB slim) — Forked AOSP Android 4.2.2 `LatinIME` with NDK-compiled `libjni_metroime.so` (`armeabi-v7a` + `x86`) and flat WP8/Metro theming
+3. **`MetroLockScreen.apk`** — Portrait WP8 & Landscape Windows 8 Lock Screen override with custom photo, slide-up curtain, Metro PIN, and Alphanumeric Password
+4. **`MetroCalculator.apk`** — Forked AOSP 4.2.2 Calculator (`arity-2.1.2.jar`) with WP8 Standard Portrait & Windows 8 Scientific Landscape layouts + calculation history & memory
+5. **`MetroMedia.apk`** (3.6 MB) — Metro Music & Video + **Canada & USA FAST IPTV** (featuring **CityNews 24/7** Toronto/Vancouver/Calgary/Edmonton, CBC News Network, CPAC, Weather Network, ABC News Live, CBS News 24/7, Bloomberg, AccuWeather, live `iptv-org` M3U refresh & custom URLs) + **bundled native FFmpeg 4.4.5 (`libmetroffmpeg.so`, `armeabi-v7a` + `x86`)** for **MKV H.265 (HEVC) & H.264** playback, codec probing, and lossless `.mkv` remuxing
+6. **`MetroPhotos.apk`** — Metro Gallery / Photos Hub (WP8 Pivot & Windows 8 horizontal album tiles, EXIF rotation, async `LruCache` thumbnails, pinch-to-zoom viewer, wallpaper, share, delete)
+7. **`MetroContacts.apk`** — Metro People / Contacts Hub (`ContactsContract` CRUD, WP8 A–Z Jump Grid, Landscape two-pane Contact Card, 1-tap Call/SMS/Email/Star)
+8. **`MetroFiles.apk`** — Metro File Explorer (WP8 Files Portrait + Windows 8 Explorer Landscape with Quick Access sidebar, Copy/Cut/Paste, Rename, New Folder, ZIP/Unzip, Share, Properties)
 
-### 2. Metro Keyboard (`releases/MetroKeyboard.apk`)
-- Genuine fork of **AOSP Android 4.2.2 `LatinIME`** (`android-4.2.2_r1`) under standalone package `com.metrosuite.keyboard` (installs cleanly alongside stock LatinIME)
-- Includes freshly NDK-compiled native dictionary engine (`libjni_metroime.so` for both `armeabi-v7a` and `x86`) and uncompressed `.dict` dictionaries
-- Flat `0dp`-radius Windows Phone 8 / Metro keys, WP8 Dark/Light palettes, all 20 accent colours for key presses / shift lock / action key bar / key preview popup / suggestion highlights, and **Zanfardino Sans Light** keycaps
-
-### 3. Metro Lock Screen (`releases/MetroLockScreen.apk`)
-- Persistent foreground lock service (`DISABLE_KEYGUARD` + `ACTION_SCREEN_OFF` + phone-call awareness) overriding the default Android 4.2.2 slide lock screen
-- **Portrait (WP8 Lock Screen)** and **Landscape (Windows 8 Lock & Sign-In Screen)**
-- Custom **Lock Screen Photo** support from Gallery, built-in Metro geometric artwork, or solid accent
-- Real-time **slide-up curtain gesture** with three unlock modes:
-  - Slide Up only
-  - **Metro PIN** (4–12 digits, flat WP8/Win8 keypad, salted SHA-256)
-  - **Alphanumeric Password** (salted SHA-256, works seamlessly with Metro Keyboard)
-
-### 4. Telegram X on Android 4.2.2 Feasibility Report
-- See [`docs/TELEGRAM_X_4.2.2_FEASIBILITY.md`](docs/TELEGRAM_X_4.2.2_FEASIBILITY.md)
-
-## Rebuilding All APKs
-
-```bash
-chmod +x build_all.sh
-./build_all.sh
-```
+## Reports
+- [`docs/TELEGRAM_X_4.2.2_FEASIBILITY.md`](docs/TELEGRAM_X_4.2.2_FEASIBILITY.md) — Technical feasibility report for a Metro-themed Telegram X client on Android 4.2.2.
