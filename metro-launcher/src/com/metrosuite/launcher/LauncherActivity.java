@@ -61,6 +61,7 @@ public class LauncherActivity extends Activity {
     private Map<String, AppInfo> appMap = new HashMap<String, AppInfo>();
     private List<TileModel.Tile> startTiles = new ArrayList<TileModel.Tile>();
     private List<TileModel.Tile> desktopShortcuts = new ArrayList<TileModel.Tile>();
+    private List<TileModel.Tile> taskbarPins = new ArrayList<TileModel.Tile>();
     private final List<MetroTileView> activeLiveTileViews = new ArrayList<MetroTileView>();
 
     private int batteryPercent = -1;
@@ -130,8 +131,8 @@ public class LauncherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         registerReceivers();
-        startTiles = TileModel.loadStartTiles(this, installedApps);
-        desktopShortcuts = TileModel.loadDesktopShortcuts(this, installedApps);
+        // Always re-query PackageManager on resume so newly installed/removed apps appear immediately
+        reloadData();
         buildForCurrentOrientation();
         refreshLiveWidgets();
     }
@@ -229,6 +230,7 @@ public class LauncherActivity extends Activity {
         appMap = AppInfo.indexByComponent(installedApps);
         startTiles = TileModel.loadStartTiles(this, installedApps);
         desktopShortcuts = TileModel.loadDesktopShortcuts(this, installedApps);
+        taskbarPins = TileModel.loadTaskbarPins(this, installedApps);
     }
 
     private void reloadDataAndRebuild() {
@@ -496,7 +498,7 @@ public class LauncherActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(7), 0, dp(7));
 
-            // Flat accent square behind app icon (authentic WP8 look)
+            // Flat accent square behind app icon (authentic WP8 look, unclipped)
             FrameLayout iconBox = new FrameLayout(this);
             iconBox.setBackgroundColor(accent);
             LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(44), dp(44));
@@ -506,10 +508,9 @@ public class LauncherActivity extends Activity {
             ImageView iv = new ImageView(this);
             if (app.icon != null) iv.setImageDrawable(app.icon);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int ip = dp(6);
-            iv.setPadding(ip, ip, ip, ip);
-            iconBox.addView(iv, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            iv.setAdjustViewBounds(true);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER);
+            iconBox.addView(iv, ivLp);
             row.addView(iconBox);
 
             TextView labelTv = makeText(app.label, 21, fg);
@@ -737,14 +738,16 @@ public class LauncherActivity extends Activity {
         pinnedRow.setPadding(dp(8), 0, dp(8), 0);
         pinnedScroll.addView(pinnedRow);
 
-        // Message Hub Taskbar Button with live unread badge
+        // Message Hub Taskbar Button with live unread badge (crisp Canvas speech bubble glyph)
         FrameLayout msgTaskBtn = new FrameLayout(this);
         msgTaskBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(48), taskbarH));
-        TextView msgGlyph = makeText("M", 20, onAccent);
-        msgGlyph.setBackgroundColor(accent);
-        msgGlyph.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams mgLp = new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER);
-        msgTaskBtn.addView(msgGlyph, mgLp);
+        FrameLayout msgPlate = new FrameLayout(this);
+        msgPlate.setBackgroundColor(accent);
+        com.metrosuite.theme.MetroGlyphView msgIcon = new com.metrosuite.theme.MetroGlyphView(
+                this, com.metrosuite.theme.MetroGlyphView.GLYPH_MESSAGES, onAccent);
+        msgPlate.addView(msgIcon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        msgTaskBtn.addView(msgPlate, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
 
         taskbarMsgBadge = makeText("", 10, 0xFFFFFFFF);
         taskbarMsgBadge.setBackgroundColor(0xFFE51400);
@@ -758,25 +761,42 @@ public class LauncherActivity extends Activity {
         });
         pinnedRow.addView(msgTaskBtn);
 
-        // Desktop Apps Quick Launch Icons (up to 6 real apps)
-        int added = 0;
-        for (final TileModel.Tile t : startTiles) {
-            if (!TileModel.TYPE_APP.equals(t.type)) continue;
-            final AppInfo info = resolveApp(t);
+        // Customizable Pinned Taskbar Icons (uniform 34dp centered icons, long-press to customize)
+        for (int i = 0; i < taskbarPins.size(); i++) {
+            final TileModel.Tile pin = taskbarPins.get(i);
+            final AppInfo info = resolveApp(pin);
             if (info == null) continue;
+            FrameLayout slot = new FrameLayout(this);
+            slot.setLayoutParams(new LinearLayout.LayoutParams(dp(48), taskbarH));
             ImageView iv = new ImageView(this);
             if (info.icon != null) iv.setImageDrawable(info.icon);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int pad = dp(8);
-            iv.setPadding(pad, pad, pad, pad);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(46), taskbarH));
-            iv.setOnClickListener(new View.OnClickListener() {
+            iv.setAdjustViewBounds(true);
+            slot.addView(iv, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
+            slot.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { launchApp(info); }
             });
-            pinnedRow.addView(iv);
-            added++;
-            if (added >= 6) break;
+            slot.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    showTaskbarPinOptions(pin);
+                    return true;
+                }
+            });
+            pinnedRow.addView(slot);
         }
+
+        // "+" Button on Taskbar to pin any app directly
+        FrameLayout addTaskBtn = new FrameLayout(this);
+        addTaskBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(42), taskbarH));
+        com.metrosuite.theme.MetroGlyphView plusGlyph = new com.metrosuite.theme.MetroGlyphView(
+                this, com.metrosuite.theme.MetroGlyphView.GLYPH_PLUS, MetroTheme.withAlpha(taskbarFg, 190));
+        addTaskBtn.addView(plusGlyph, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        addTaskBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPinToTaskbarPicker(); }
+        });
+        pinnedRow.addView(addTaskBtn);
+
         taskbar.addView(pinnedScroll);
 
         // System Tray: Wi-Fi/Battery + 2-line Windows 8 Clock & Date + Charms button
@@ -798,10 +818,12 @@ public class LauncherActivity extends Activity {
         clockCol.addView(trayDateTv);
         tray.addView(clockCol);
 
-        // Charms toggle trigger at far bottom-right corner
-        TextView charmsBtn = makeText("≡", 22, accent);
-        charmsBtn.setGravity(Gravity.CENTER);
-        charmsBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), taskbarH));
+        // Charms toggle trigger at far bottom-right corner (crisp Canvas menu bars)
+        FrameLayout charmsBtn = new FrameLayout(this);
+        charmsBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(42), taskbarH));
+        com.metrosuite.theme.MetroGlyphView menuGlyph = new com.metrosuite.theme.MetroGlyphView(
+                this, com.metrosuite.theme.MetroGlyphView.GLYPH_MENU, accent);
+        charmsBtn.addView(menuGlyph, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         charmsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -835,17 +857,18 @@ public class LauncherActivity extends Activity {
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(app.icon);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iconPlate.addView(iv, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            iv.setAdjustViewBounds(true);
+            iconPlate.addView(iv, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
         } else {
             iconPlate.setBackgroundColor(accent);
-            String glyph = TileModel.TYPE_MESSAGES.equals(item.type) ? "M"
-                    : (TileModel.TYPE_SETTINGS.equals(item.type) ? "S"
-                    : (TileModel.TYPE_ALL_APPS.equals(item.type) ? "⊞" : "A"));
-            TextView tv = makeText(glyph, 22, onAccent);
-            tv.setGravity(Gravity.CENTER);
-            iconPlate.addView(tv, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            int glyphType = TileModel.TYPE_MESSAGES.equals(item.type)
+                    ? com.metrosuite.theme.MetroGlyphView.GLYPH_MESSAGES
+                    : (TileModel.TYPE_SETTINGS.equals(item.type)
+                            ? com.metrosuite.theme.MetroGlyphView.GLYPH_SETTINGS
+                            : com.metrosuite.theme.MetroGlyphView.GLYPH_GRID);
+            com.metrosuite.theme.MetroGlyphView gv = new com.metrosuite.theme.MetroGlyphView(
+                    this, glyphType, onAccent);
+            iconPlate.addView(gv, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
         }
         box.addView(iconPlate);
 
@@ -994,14 +1017,14 @@ public class LauncherActivity extends Activity {
 
                 FrameLayout ib = new FrameLayout(this);
                 ib.setBackgroundColor(accent);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(36), dp(36));
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(40), dp(40));
                 ilp.rightMargin = dp(10);
                 ib.setLayoutParams(ilp);
                 ImageView iv = new ImageView(this);
                 if (app.icon != null) iv.setImageDrawable(app.icon);
-                int ip = dp(5);
-                iv.setPadding(ip, ip, ip, ip);
-                ib.addView(iv);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setAdjustViewBounds(true);
+                ib.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
                 row.addView(ib);
 
                 TextView lbl = makeText(app.label, 15, fg);
@@ -1037,7 +1060,7 @@ public class LauncherActivity extends Activity {
         bar.setBackgroundColor(0xEE111111);
         bar.setPadding(dp(6), dp(12), dp(6), dp(12));
 
-        bar.addView(makeCharmItem("⌕", "Search", new Runnable() {
+        bar.addView(makeCharmItem(com.metrosuite.theme.MetroGlyphView.GLYPH_SEARCH, "Search", new Runnable() {
             @Override
             public void run() {
                 charmsOpen = false;
@@ -1047,7 +1070,7 @@ public class LauncherActivity extends Activity {
                 updateLandscapeOverlays();
             }
         }));
-        bar.addView(makeCharmItem("✉", "Messages", new Runnable() {
+        bar.addView(makeCharmItem(com.metrosuite.theme.MetroGlyphView.GLYPH_MESSAGES, "Messages", new Runnable() {
             @Override
             public void run() {
                 charmsOpen = false;
@@ -1055,7 +1078,7 @@ public class LauncherActivity extends Activity {
                 openMessageHub();
             }
         }));
-        bar.addView(makeCharmItem("⊞", "Start", new Runnable() {
+        bar.addView(makeCharmItem(com.metrosuite.theme.MetroGlyphView.GLYPH_GRID, "Start", new Runnable() {
             @Override
             public void run() {
                 charmsOpen = false;
@@ -1065,7 +1088,7 @@ public class LauncherActivity extends Activity {
                 updateLandscapeOverlays();
             }
         }));
-        bar.addView(makeCharmItem("■", "Theme", new Runnable() {
+        bar.addView(makeCharmItem(com.metrosuite.theme.MetroGlyphView.GLYPH_THEME, "Theme", new Runnable() {
             @Override
             public void run() {
                 charmsOpen = false;
@@ -1073,7 +1096,7 @@ public class LauncherActivity extends Activity {
                 startActivity(new Intent(LauncherActivity.this, SettingsActivity.class));
             }
         }));
-        bar.addView(makeCharmItem("⚙", "Settings", new Runnable() {
+        bar.addView(makeCharmItem(com.metrosuite.theme.MetroGlyphView.GLYPH_SETTINGS, "Settings", new Runnable() {
             @Override
             public void run() {
                 charmsOpen = false;
@@ -1086,14 +1109,18 @@ public class LauncherActivity extends Activity {
         return bar;
     }
 
-    private View makeCharmItem(String glyph, String label, final Runnable action) {
+    private View makeCharmItem(int glyphType, String label, final Runnable action) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(4), dp(10), dp(4), dp(10));
-        item.addView(makeText(glyph, 24, 0xFFFFFFFF));
+        com.metrosuite.theme.MetroGlyphView gv = new com.metrosuite.theme.MetroGlyphView(
+                this, glyphType, 0xFFFFFFFF);
+        gv.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        item.addView(gv);
         TextView lbl = makeText(label, 11, 0xDDFFFFFF);
         lbl.setGravity(Gravity.CENTER);
+        lbl.setPadding(0, dp(4), 0, 0);
         item.addView(lbl);
         item.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { action.run(); }
@@ -1234,10 +1261,64 @@ public class LauncherActivity extends Activity {
 
     private void launchApp(AppInfo app) {
         try {
-            startActivity(app.buildLaunchIntent());
+            Intent intent = app.buildLaunchIntent();
+            if (isLandscape() && TileModel.isFloatingWindowMode(this)) {
+                // Standard XHaloFloatingWindow / ParanoidAndroid flag for rooted/Xposed Android 4.2.2
+                intent.addFlags(0x00002000);
+            }
+            startActivity(intent);
         } catch (Throwable t) {
             Toast.makeText(this, "Could not open " + app.label, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void showTaskbarPinOptions(final TileModel.Tile pin) {
+        new AlertDialog.Builder(this)
+                .setTitle("Taskbar: " + pin.title)
+                .setItems(new String[] { "Move Left", "Move Right", "Unpin from Taskbar", "Add App to Taskbar..." },
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                int idx = taskbarPins.indexOf(pin);
+                                if (which == 0 && idx > 0) {
+                                    taskbarPins.remove(idx);
+                                    taskbarPins.add(idx - 1, pin);
+                                } else if (which == 1 && idx >= 0 && idx < taskbarPins.size() - 1) {
+                                    taskbarPins.remove(idx);
+                                    taskbarPins.add(idx + 1, pin);
+                                } else if (which == 2 && idx >= 0) {
+                                    taskbarPins.remove(idx);
+                                } else if (which == 3) {
+                                    showPinToTaskbarPicker();
+                                    return;
+                                }
+                                TileModel.saveTaskbarPins(LauncherActivity.this, taskbarPins);
+                                buildForCurrentOrientation();
+                                refreshLiveWidgets();
+                            }
+                        }).show();
+    }
+
+    private void showPinToTaskbarPicker() {
+        if (installedApps.isEmpty()) return;
+        final String[] names = new String[installedApps.size()];
+        for (int i = 0; i < installedApps.size(); i++) {
+            names[i] = installedApps.get(i).label;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Pin App to Taskbar")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AppInfo app = installedApps.get(which);
+                        taskbarPins.add(new TileModel.Tile(
+                                "tb_" + System.currentTimeMillis(), TileModel.TYPE_APP,
+                                app.label, app.packageName, app.className, TileModel.SIZE_SMALL, null));
+                        TileModel.saveTaskbarPins(LauncherActivity.this, taskbarPins);
+                        buildForCurrentOrientation();
+                        refreshLiveWidgets();
+                    }
+                }).show();
     }
 
     private void openMessageHub() {
@@ -1306,6 +1387,7 @@ public class LauncherActivity extends Activity {
         String[] opts = new String[] {
             "Pin to Start Screen",
             "Pin to Landscape Desktop",
+            "Pin to Landscape Taskbar",
             "App Info",
             "Uninstall"
         };
@@ -1330,10 +1412,17 @@ public class LauncherActivity extends Activity {
                             Toast.makeText(LauncherActivity.this, "Pinned to Desktop", Toast.LENGTH_SHORT).show();
                             if (isLandscape()) buildForCurrentOrientation();
                         } else if (which == 2) {
+                            taskbarPins.add(new TileModel.Tile(
+                                    "tb_" + System.currentTimeMillis(), TileModel.TYPE_APP,
+                                    app.label, app.packageName, app.className, TileModel.SIZE_SMALL, null));
+                            TileModel.saveTaskbarPins(LauncherActivity.this, taskbarPins);
+                            Toast.makeText(LauncherActivity.this, "Pinned to Taskbar", Toast.LENGTH_SHORT).show();
+                            if (isLandscape()) buildForCurrentOrientation();
+                        } else if (which == 3) {
                             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                     Uri.parse("package:" + app.packageName));
                             try { startActivity(i); } catch (Throwable ignored) {}
-                        } else if (which == 3) {
+                        } else if (which == 4) {
                             Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.packageName));
                             try { startActivity(i); } catch (Throwable ignored) {}
                         }

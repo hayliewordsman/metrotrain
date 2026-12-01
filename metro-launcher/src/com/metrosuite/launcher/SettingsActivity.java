@@ -184,6 +184,20 @@ public class SettingsActivity extends Activity {
         });
         root.addView(resetTiles);
 
+        final boolean xhalo = TileModel.isFloatingWindowMode(this);
+        TextView floatBtn = makeRowButton(
+                "Landscape Desktop Floating Windows (Xposed/XHalo): " + (xhalo ? "ON" : "OFF"),
+                xhalo ? accent : surface,
+                xhalo ? onAccent : fg);
+        floatBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TileModel.setFloatingWindowMode(SettingsActivity.this, !xhalo);
+                rebuildUi();
+            }
+        });
+        root.addView(floatBtn);
+
         TextView sysSettings = makeRowButton("Open Android System Settings", surface, fg);
         sysSettings.setOnClickListener(new View.OnClickListener() {
             @Override

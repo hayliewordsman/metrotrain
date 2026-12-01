@@ -28,6 +28,12 @@ public final class LockPrefs {
     private static final String KEY_USER_NAME = "user_display_name";
     private static final String KEY_BG_MODE = "bg_mode";
     private static final String KEY_PHOTO_PATH = "photo_path";
+    private static final String KEY_ALBUM_ART_FULLSCREEN = "album_art_fullscreen";
+    private static final String KEY_NP_TRACK = "np_track";
+    private static final String KEY_NP_ARTIST = "np_artist";
+    private static final String KEY_NP_ALBUM = "np_album";
+    private static final String KEY_NP_PLAYING = "np_playing";
+    private static final String KEY_NP_ART_PATH = "np_art_path";
 
     private LockPrefs() {}
 
@@ -109,6 +115,31 @@ public final class LockPrefs {
     public static void setPhotoPath(Context ctx, String path) {
         sp(ctx).edit().putString(KEY_PHOTO_PATH, path).commit();
     }
+
+    public static boolean isFullscreenAlbumArt(Context ctx) {
+        return sp(ctx).getBoolean(KEY_ALBUM_ART_FULLSCREEN, true);
+    }
+
+    public static void setFullscreenAlbumArt(Context ctx, boolean enabled) {
+        sp(ctx).edit().putBoolean(KEY_ALBUM_ART_FULLSCREEN, enabled).commit();
+    }
+
+    public static void saveNowPlaying(Context ctx, String track, String artist, String album,
+            boolean playing, String artPath) {
+        SharedPreferences.Editor ed = sp(ctx).edit();
+        if (track != null) ed.putString(KEY_NP_TRACK, track);
+        if (artist != null) ed.putString(KEY_NP_ARTIST, artist);
+        if (album != null) ed.putString(KEY_NP_ALBUM, album);
+        ed.putBoolean(KEY_NP_PLAYING, playing);
+        if (artPath != null) ed.putString(KEY_NP_ART_PATH, artPath);
+        ed.commit();
+    }
+
+    public static String getNpTrack(Context ctx) { return sp(ctx).getString(KEY_NP_TRACK, ""); }
+    public static String getNpArtist(Context ctx) { return sp(ctx).getString(KEY_NP_ARTIST, ""); }
+    public static String getNpAlbum(Context ctx) { return sp(ctx).getString(KEY_NP_ALBUM, ""); }
+    public static boolean isNpPlaying(Context ctx) { return sp(ctx).getBoolean(KEY_NP_PLAYING, false); }
+    public static String getNpArtPath(Context ctx) { return sp(ctx).getString(KEY_NP_ART_PATH, ""); }
 
     private static String sha256(String input) {
         try {

@@ -92,6 +92,20 @@ build_apk "MetroMedia"      "$ROOT/metro-media"      ""                         
 build_apk "MetroPhotos"     "$ROOT/metro-photos"     ""                                                      "none"     ""
 build_apk "MetroContacts"   "$ROOT/metro-contacts"   ""                                                      "none"     ""
 build_apk "MetroFiles"      "$ROOT/metro-files"      ""                                                      "none"     ""
+build_apk "MetroClock"      "$ROOT/metro-clock"      ""                                                      "none"     ""
+build_apk "MetroNotes"      "$ROOT/metro-notes"      ""                                                      "none"     ""
+build_apk "MetroMaps"       "$ROOT/metro-maps"       ""                                                      "none"     ""
+build_apk "MetroAI"         "$ROOT/metro-ai"         ""                                                      "none"     ""
+
+echo "=== Building MetroKeyboard-en.apk (Slim English Dictionary, < 3 MB) ==="
+SLIM_STAGE="/tmp/metro-kb-slim-src"
+rm -rf "$SLIM_STAGE"
+mkdir -p "$SLIM_STAGE"
+cp -a "$ROOT/metro-keyboard/." "$SLIM_STAGE/"
+find "$SLIM_STAGE/res/raw" -type f -name "*.dict" ! -name "main_en.dict" -delete 2>/dev/null || true
+find "$SLIM_STAGE/res" -type f -name "main_*.dict" ! -name "main_en.dict" -delete 2>/dev/null || true
+build_apk "MetroKeyboard-en" "$SLIM_STAGE" "--extra-packages com.android.inputmethod.latin -0 .dict" "prebuilt" ""
 
 echo "=== All MetroSuite APKs built and verified for Android 4.2.2 (API 17) ==="
 ls -lh "$RELEASES"/*.apk
+

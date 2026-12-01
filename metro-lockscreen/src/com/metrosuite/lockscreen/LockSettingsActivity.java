@@ -208,6 +208,20 @@ public class LockSettingsActivity extends Activity {
         });
         root.addView(pickPhotoBtn);
 
+        final boolean albumArt = LockPrefs.isFullscreenAlbumArt(this);
+        TextView artToggleBtn = makeRowBtn(
+                "Fullscreen Album Art when Music Playing: " + (albumArt ? "ON" : "OFF"),
+                albumArt ? accent : surface,
+                albumArt ? onAccent : fg);
+        artToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                LockPrefs.setFullscreenAlbumArt(LockSettingsActivity.this, !albumArt);
+                rebuildUi();
+            }
+        });
+        root.addView(artToggleBtn);
+
         // Shared 20-colour WP8 Accent + Dark/Light Theme Picker
         TextView themeHeader = makeText("COLOUR SCHEME", 13, fgSub);
         themeHeader.setPadding(0, dp(20), 0, dp(4));

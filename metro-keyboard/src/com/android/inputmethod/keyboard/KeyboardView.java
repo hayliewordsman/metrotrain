@@ -245,7 +245,9 @@ public class KeyboardView extends View implements PointerTracker.DrawingProxy {
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
                 R.styleable.KeyboardView, defStyle, R.style.KeyboardView);
         mKeyBackground = keyboardViewAttr.getDrawable(R.styleable.KeyboardView_keyBackground);
-        mKeyBackground.getPadding(mKeyBackgroundPadding);
+        if (mKeyBackground != null) {
+            mKeyBackground.getPadding(mKeyBackgroundPadding);
+        }
         mPreviewOffset = keyboardViewAttr.getDimensionPixelOffset(
                 R.styleable.KeyboardView_keyPreviewOffset, 0);
         mPreviewHeight = keyboardViewAttr.getDimensionPixelSize(

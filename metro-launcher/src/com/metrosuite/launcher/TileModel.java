@@ -27,6 +27,8 @@ public final class TileModel {
     private static final String PREFS = "metro_launcher_tiles";
     private static final String KEY_TILES = "pinned_tiles_json";
     private static final String KEY_DESKTOP = "desktop_shortcuts_json";
+    private static final String KEY_TASKBAR = "taskbar_pins_json";
+    private static final String KEY_FLOATING_WINDOWS = "floating_windows_xhalo";
     private static final String KEY_WALLPAPER_MODE = "desktop_wallpaper_mode";
     private static final String KEY_WALLPAPER_PATH = "desktop_wallpaper_path";
 
@@ -128,6 +130,41 @@ public final class TileModel {
         for (Tile t : items) arr.put(t.toJson());
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_DESKTOP, arr.toString()).commit();
+    }
+
+    public static List<Tile> loadTaskbarPins(Context ctx, List<AppInfo> installedApps) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String raw = sp.getString(KEY_TASKBAR, null);
+        if (raw != null) {
+            return parseTiles(raw);
+        }
+        List<Tile> defaults = new ArrayList<Tile>();
+        int added = 0;
+        for (AppInfo a : installedApps) {
+            if (added >= 5) break;
+            defaults.add(new Tile("tb_" + added + "_" + a.packageName, TYPE_APP,
+                    a.label, a.packageName, a.className, SIZE_SMALL, null));
+            added++;
+        }
+        saveTaskbarPins(ctx, defaults);
+        return defaults;
+    }
+
+    public static void saveTaskbarPins(Context ctx, List<Tile> items) {
+        JSONArray arr = new JSONArray();
+        for (Tile t : items) arr.put(t.toJson());
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TASKBAR, arr.toString()).commit();
+    }
+
+    public static boolean isFloatingWindowMode(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FLOATING_WINDOWS, false);
+    }
+
+    public static void setFloatingWindowMode(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_FLOATING_WINDOWS, enabled).commit();
     }
 
     public static String getWallpaperMode(Context ctx) {

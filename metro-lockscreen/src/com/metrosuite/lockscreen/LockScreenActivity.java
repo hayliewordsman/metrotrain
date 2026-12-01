@@ -54,6 +54,10 @@ public class LockScreenActivity extends Activity {
     private TextView dayTv;
     private TextView dateTv;
     private TextView statusTv;
+    private LinearLayout nowPlayingBox;
+    private TextView npTrackTv;
+    private TextView npArtistAlbumTv;
+    private com.metrosuite.theme.MetroGlyphView npPlayPauseGlyph;
 
     // PIN / Password state
     private boolean showingAuth = false;
@@ -88,6 +92,9 @@ public class LockScreenActivity extends Activity {
                     || Intent.ACTION_TIME_CHANGED.equals(action)
                     || Intent.ACTION_DATE_CHANGED.equals(action)) {
                 updateClockAndStatus();
+            } else if (LockScreenService.ACTION_NOW_PLAYING_UPDATED.equals(action)) {
+                if (wallpaperView != null) wallpaperView.reload();
+                updateNowPlayingUi();
             } else if (LockThemeReceiver.ACTION_LOCK_THEME_REFRESH.equals(action)) {
                 buildUi();
                 updateClockAndStatus();
@@ -120,11 +127,13 @@ public class LockScreenActivity extends Activity {
             f.addAction(Intent.ACTION_DATE_CHANGED);
             f.addAction(Intent.ACTION_BATTERY_CHANGED);
             f.addAction(LockThemeReceiver.ACTION_LOCK_THEME_REFRESH);
+            f.addAction(LockScreenService.ACTION_NOW_PLAYING_UPDATED);
             registerReceiver(statusReceiver, f);
             registered = true;
         }
         if (wallpaperView != null) wallpaperView.reload();
         updateClockAndStatus();
+        updateNowPlayingUi();
     }
 
     @Override
@@ -141,6 +150,7 @@ public class LockScreenActivity extends Activity {
         super.onConfigurationChanged(newConfig);
         buildUi();
         updateClockAndStatus();
+        updateNowPlayingUi();
     }
 
     @Override
@@ -185,12 +195,70 @@ public class LockScreenActivity extends Activity {
         curtainLayer.addView(wallpaperView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Bottom-left Metro clock, weekday, date & live status strip
+        // Bottom-left Metro Now Playing (above clock) + Clock, Weekday, Date & Live Status
         LinearLayout infoBox = new LinearLayout(this);
         infoBox.setOrientation(LinearLayout.VERTICAL);
         int padH = dp(landscape ? 42 : 26);
-        int padB = dp(landscape ? 36 : 44);
+        int padB = dp(landscape ? 32 : 40);
         infoBox.setPadding(padH, dp(24), padH, padB);
+
+        // NOW PLAYING PANEL (ABOVE CLOCK)
+        nowPlayingBox = new LinearLayout(this);
+        nowPlayingBox.setOrientation(LinearLayout.VERTICAL);
+        nowPlayingBox.setBackgroundColor(0x99000000);
+        nowPlayingBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams npLp = new LinearLayout.LayoutParams(
+                landscape ? dp(400) : ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        npLp.bottomMargin = dp(18);
+        nowPlayingBox.setLayoutParams(npLp);
+
+        npTrackTv = makeText("", 20, 0xFFFFFFFF);
+        npTrackTv.setSingleLine(true);
+        nowPlayingBox.addView(npTrackTv);
+
+        npArtistAlbumTv = makeText("", 14, 0xCCFFFFFF);
+        npArtistAlbumTv.setSingleLine(true);
+        npArtistAlbumTv.setPadding(0, dp(2), 0, dp(10));
+        nowPlayingBox.addView(npArtistAlbumTv);
+
+        LinearLayout mediaBtns = new LinearLayout(this);
+        mediaBtns.setOrientation(LinearLayout.HORIZONTAL);
+        mediaBtns.setGravity(Gravity.CENTER_VERTICAL);
+
+        mediaBtns.addView(makeMediaBtn(com.metrosuite.theme.MetroGlyphView.GLYPH_PREV, 0x44FFFFFF, 0xFFFFFFFF,
+                new Runnable() { @Override public void run() { sendMediaControl(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "prev"); } }));
+
+        View g1 = new View(this);
+        g1.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
+        mediaBtns.addView(g1);
+
+        FrameLayout ppBox = new FrameLayout(this);
+        ppBox.setBackgroundColor(accent);
+        ppBox.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(44)));
+        npPlayPauseGlyph = new com.metrosuite.theme.MetroGlyphView(
+                this, com.metrosuite.theme.MetroGlyphView.GLYPH_PAUSE, onAccent);
+        ppBox.addView(npPlayPauseGlyph, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        ppBox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendMediaControl(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "play_pause");
+                boolean next = !LockPrefs.isNpPlaying(LockScreenActivity.this);
+                LockPrefs.saveNowPlaying(LockScreenActivity.this, null, null, null, next, null);
+                updateNowPlayingUi();
+            }
+        });
+        mediaBtns.addView(ppBox);
+
+        View g2 = new View(this);
+        g2.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
+        mediaBtns.addView(g2);
+
+        mediaBtns.addView(makeMediaBtn(com.metrosuite.theme.MetroGlyphView.GLYPH_NEXT, 0x44FFFFFF, 0xFFFFFFFF,
+                new Runnable() { @Override public void run() { sendMediaControl(KeyEvent.KEYCODE_MEDIA_NEXT, "next"); } }));
+
+        nowPlayingBox.addView(mediaBtns);
+        infoBox.addView(nowPlayingBox);
 
         clockTv = makeText("12:00", landscape ? 84 : 74, 0xFFFFFFFF);
         clockTv.setShadowLayer(6f, 0f, 2f, 0x77000000);
@@ -227,6 +295,63 @@ public class LockScreenActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(rootFrame);
+        updateNowPlayingUi();
+    }
+
+    private View makeMediaBtn(int glyphType, int bg, int fg, final Runnable onClick) {
+        FrameLayout box = new FrameLayout(this);
+        box.setBackgroundColor(bg);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(50), dp(44)));
+        com.metrosuite.theme.MetroGlyphView gv = new com.metrosuite.theme.MetroGlyphView(this, glyphType, fg);
+        box.addView(gv, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onClick.run(); }
+        });
+        return box;
+    }
+
+    private void updateNowPlayingUi() {
+        if (nowPlayingBox == null) return;
+        String track = LockPrefs.getNpTrack(this);
+        String artist = LockPrefs.getNpArtist(this);
+        String album = LockPrefs.getNpAlbum(this);
+        boolean playing = LockPrefs.isNpPlaying(this);
+
+        if (track.length() == 0 && artist.length() == 0) {
+            nowPlayingBox.setVisibility(View.GONE);
+            return;
+        }
+        nowPlayingBox.setVisibility(View.VISIBLE);
+        npTrackTv.setText(track.length() > 0 ? track : "Now Playing");
+        String sub = artist;
+        if (album.length() > 0) {
+            sub = sub.length() > 0 ? (sub + "  •  " + album) : album;
+        }
+        npArtistAlbumTv.setText(sub);
+        if (npPlayPauseGlyph != null) {
+            int onAccent = MetroTheme.contrastTextColor(MetroTheme.getAccentColor(this));
+            npPlayPauseGlyph.setGlyph(
+                    playing ? com.metrosuite.theme.MetroGlyphView.GLYPH_PAUSE
+                            : com.metrosuite.theme.MetroGlyphView.GLYPH_PLAY,
+                    onAccent);
+        }
+    }
+
+    private void sendMediaControl(int keyCode, String metroCmd) {
+        // 1. Direct broadcast for Metro Music & Video
+        Intent direct = new Intent("com.metrosuite.media.CONTROL");
+        direct.putExtra("cmd", metroCmd);
+        sendBroadcast(direct);
+
+        // 2. Standard Android 4.2.2 ACTION_MEDIA_BUTTON key event for third-party music apps
+        long now = android.os.SystemClock.uptimeMillis();
+        Intent down = new Intent(Intent.ACTION_MEDIA_BUTTON);
+        down.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+        sendOrderedBroadcast(down, null);
+
+        Intent up = new Intent(Intent.ACTION_MEDIA_BUTTON);
+        up.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+        sendOrderedBroadcast(up, null);
     }
 
     private void attachSlideUpGesture(final View curtain) {
@@ -353,7 +478,7 @@ public class LockScreenActivity extends Activity {
         nameTv.setGravity(Gravity.CENTER);
         identity.addView(nameTv);
 
-        TextView backBtn = makeText("↑ back to lock screen", 14, accent);
+        TextView backBtn = makeText("< back to lock screen", 14, accent);
         backBtn.setPadding(dp(8), dp(14), dp(8), dp(8));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { pullDownCurtain(); }
@@ -392,7 +517,7 @@ public class LockScreenActivity extends Activity {
                 { "1", "2", "3" },
                 { "4", "5", "6" },
                 { "7", "8", "9" },
-                { "⌫", "0", "→" }
+                { "DEL", "0", "OK" }
             };
             int keyBg = dark ? 0xFF2B2B2B : 0xFFFFFFFF;
             int keyFg = dark ? 0xFFFFFFFF : 0xFF000000;
@@ -406,8 +531,8 @@ public class LockScreenActivity extends Activity {
 
                 for (int c = 0; c < 3; c++) {
                     final String k = keys[r][c];
-                    boolean isSubmit = "→".equals(k);
-                    TextView btn = makeText(k, 24, isSubmit ? onAccent : keyFg);
+                    boolean isSubmit = "OK".equals(k);
+                    TextView btn = makeText(k, isSubmit || "DEL".equals(k) ? 18 : 24, isSubmit ? onAccent : keyFg);
                     btn.setBackgroundColor(isSubmit ? accent : keyBg);
                     btn.setGravity(Gravity.CENTER);
                     LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -461,7 +586,7 @@ public class LockScreenActivity extends Activity {
             });
             inputRow.addView(passwordInput);
 
-            TextView submitBtn = makeText("→", 24, onAccent);
+            TextView submitBtn = makeText("GO", 18, onAccent);
             submitBtn.setBackgroundColor(accent);
             submitBtn.setGravity(Gravity.CENTER);
             submitBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -497,13 +622,13 @@ public class LockScreenActivity extends Activity {
     }
 
     private void onPinKeyPressed(String key) {
-        if ("⌫".equals(key)) {
+        if ("DEL".equals(key)) {
             if (pinBuffer.length() > 0) {
                 pinBuffer.deleteCharAt(pinBuffer.length() - 1);
             }
             if (authErrorTv != null) authErrorTv.setText("");
             updatePinDisplay();
-        } else if ("→".equals(key)) {
+        } else if ("OK".equals(key)) {
             if (LockPrefs.verifyCredential(this, pinBuffer.toString())) {
                 finishUnlock();
             } else {

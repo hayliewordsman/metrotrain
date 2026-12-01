@@ -40,6 +40,17 @@ public class MetroNotificationService extends AccessibilityService {
             return;
         }
 
+        // Reject Android Toast popups (e.g. "Saved" toasts from note apps):
+        // Toasts emit TYPE_NOTIFICATION_STATE_CHANGED with className Toast$TN and null Notification data.
+        CharSequence clsCs = event.getClassName();
+        if (clsCs != null && clsCs.toString().toLowerCase().contains("toast")) {
+            return;
+        }
+        Parcelable data = event.getParcelableData();
+        if (!(data instanceof Notification)) {
+            return;
+        }
+
         String appName = resolveAppName(pkg);
         String title = "";
         String body = "";
@@ -47,9 +58,7 @@ public class MetroNotificationService extends AccessibilityService {
         List<NotificationStore.ActionItem> actionItems = new ArrayList<NotificationStore.ActionItem>();
         long when = System.currentTimeMillis();
 
-        Parcelable data = event.getParcelableData();
-        if (data instanceof Notification) {
-            Notification notif = (Notification) data;
+        Notification notif = (Notification) data;
             if ((notif.flags & Notification.FLAG_ONGOING_EVENT) != 0) {
                 return; // Skip persistent ongoing system/service bars
             }
@@ -84,9 +93,8 @@ public class MetroNotificationService extends AccessibilityService {
 
             // Extract Jelly Bean (API 16/17) Notification.Action buttons via reflection
             extractNotificationActions(notif, actionItems);
-        }
 
-        // Fallback to AccessibilityEvent text list
+        // Fallback to AccessibilityEvent text list if RemoteViews was empty
         if (title.length() == 0 && body.length() == 0 && event.getText() != null) {
             StringBuilder sb = new StringBuilder();
             for (CharSequence cs : event.getText()) {

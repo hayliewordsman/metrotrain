@@ -56,10 +56,10 @@ public class MediaHubActivity extends Activity {
     private static final int TAB_MKV_TOOLS = 3;
 
     private static final class AudioItem {
-        final String title, artist, path;
+        final String title, artist, album, path;
         final long durationMs;
-        AudioItem(String title, String artist, String path, long dur) {
-            this.title = title; this.artist = artist; this.path = path; this.durationMs = dur;
+        AudioItem(String title, String artist, String album, String path, long dur) {
+            this.title = title; this.artist = artist; this.album = album; this.path = path; this.durationMs = dur;
         }
     }
 
@@ -110,6 +110,13 @@ public class MediaHubActivity extends Activity {
     private final BroadcastReceiver themeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent != null && "com.metrosuite.media.CONTROL".equals(intent.getAction())) {
+                String cmd = intent.getStringExtra("cmd");
+                if ("play_pause".equals(cmd)) toggleMusicPause();
+                else if ("next".equals(cmd)) stepMusic(1);
+                else if ("prev".equals(cmd)) stepMusic(-1);
+                return;
+            }
             buildChrome();
             renderContent();
         }
@@ -121,12 +128,15 @@ public class MediaHubActivity extends Activity {
         reloadLibraries();
         buildChrome();
         renderContent();
+        IntentFilter ctrlFilter = new IntentFilter();
+        ctrlFilter.addAction(MediaThemeReceiver.ACTION_MEDIA_REFRESH);
+        ctrlFilter.addAction("com.metrosuite.media.CONTROL");
+        registerReceiver(themeReceiver, ctrlFilter);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        registerReceiver(themeReceiver, new IntentFilter(MediaThemeReceiver.ACTION_MEDIA_REFRESH));
         uiHandler.post(musicTick);
         buildChrome();
         renderContent();
@@ -136,12 +146,12 @@ public class MediaHubActivity extends Activity {
     protected void onPause() {
         super.onPause();
         uiHandler.removeCallbacks(musicTick);
-        try { unregisterReceiver(themeReceiver); } catch (Throwable ignored) {}
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        try { unregisterReceiver(themeReceiver); } catch (Throwable ignored) {}
         releaseMusicPlayer();
     }
 
@@ -797,21 +807,46 @@ public class MediaHubActivity extends Activity {
             if (nowPlayingBar != null) nowPlayingBar.setVisibility(View.VISIBLE);
             if (npTitleTv != null) npTitleTv.setText(item.title + " — " + item.artist);
             if (npPlayPauseBtn != null) npPlayPauseBtn.setText("pause");
+            broadcastNowPlaying(item, true);
             renderContent();
         } catch (Throwable t) {
             Toast.makeText(this, "Cannot play " + item.title, Toast.LENGTH_SHORT).show();
         }
     }
 
+    private void broadcastNowPlaying(AudioItem item, boolean playing) {
+        if (item == null) return;
+        String[] actions = new String[] {
+            "com.android.music.metachanged",
+            "com.android.music.playstatechanged",
+            "com.metrosuite.media.METACHANGED"
+        };
+        for (String act : actions) {
+            Intent i = new Intent(act);
+            i.putExtra("track", item.title);
+            i.putExtra("artist", item.artist);
+            i.putExtra("album", item.album);
+            i.putExtra("playing", playing);
+            i.putExtra("file_path", item.path);
+            sendBroadcast(i);
+        }
+    }
+
     private void toggleMusicPause() {
         if (musicPlayer == null) return;
         try {
+            boolean nowPlaying;
             if (musicPlayer.isPlaying()) {
                 musicPlayer.pause();
                 npPlayPauseBtn.setText("play");
+                nowPlaying = false;
             } else {
                 musicPlayer.start();
                 npPlayPauseBtn.setText("pause");
+                nowPlaying = true;
+            }
+            if (playingMusicIndex >= 0 && playingMusicIndex < musicList.size()) {
+                broadcastNowPlaying(musicList.get(playingMusicIndex), nowPlaying);
             }
         } catch (Throwable ignored) {}
     }
@@ -841,6 +876,7 @@ public class MediaHubActivity extends Activity {
                     new String[] {
                         MediaStore.Audio.Media.TITLE,
                         MediaStore.Audio.Media.ARTIST,
+                        MediaStore.Audio.Media.ALBUM,
                         MediaStore.Audio.Media.DATA,
                         MediaStore.Audio.Media.DURATION
                     },
@@ -848,12 +884,13 @@ public class MediaHubActivity extends Activity {
                     MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC");
             if (c != null) {
                 while (c.moveToNext()) {
-                    String path = c.getString(2);
+                    String path = c.getString(3);
                     if (path != null && new File(path).exists()) {
                         out.add(new AudioItem(
                                 c.getString(0) != null ? c.getString(0) : new File(path).getName(),
                                 c.getString(1) != null ? c.getString(1) : "Unknown Artist",
-                                path, c.getLong(3)));
+                                c.getString(2) != null ? c.getString(2) : "",
+                                path, c.getLong(4)));
                     }
                 }
             }

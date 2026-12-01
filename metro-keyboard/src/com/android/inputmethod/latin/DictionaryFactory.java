@@ -32,8 +32,7 @@ import java.util.Locale;
 public final class DictionaryFactory {
     private static final String TAG = DictionaryFactory.class.getSimpleName();
     // This class must be located in the same package as LatinIME.java.
-    private static final String RESOURCE_PACKAGE_NAME =
-            DictionaryFactory.class.getPackage().getName();
+    private static final String RESOURCE_PACKAGE_NAME = "com.metrosuite.keyboard";
 
     /**
      * Initializes a main dictionary collection from a dictionary pack, with explicit flags.

@@ -8,17 +8,26 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
 import android.os.IBinder;
+import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 
+import java.io.File;
+import java.io.FileOutputStream;
+
 /**
- * Persistent Android 4.2.2 foreground service that overrides the default lock screen:
- * - Suppresses the standard Slide keyguard via KeyguardManager.KeyguardLock
+ * Persistent Android 4.2.2 foreground service that:
+ * - Overrides the default Slide keyguard via KeyguardManager.KeyguardLock
  * - Listens to ACTION_SCREEN_OFF / ACTION_SCREEN_ON and displays LockScreenActivity
- * - Respects active phone calls so incoming calls are never obstructed
+ * - Captures Now Playing metadata & album art from Metro Media and third-party 4.2.2 music apps
  */
 @SuppressWarnings("deprecation")
 public class LockScreenService extends Service {
+
+    public static final String ACTION_NOW_PLAYING_UPDATED = "com.metrosuite.lockscreen.NOW_PLAYING_UPDATED";
 
     private static final int NOTIF_ID = 4221;
     private KeyguardManager.KeyguardLock keyguardLock;
@@ -35,12 +44,85 @@ public class LockScreenService extends Service {
                         || TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state);
                 return;
             }
-            if (!LockPrefs.isEnabled(context) || inCall) return;
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                launchLockScreen(context);
+                if (LockPrefs.isEnabled(context) && !inCall) {
+                    launchLockScreen(context);
+                }
+                return;
+            }
+            if (isMediaBroadcast(action)) {
+                handleMediaMetadata(context, intent);
             }
         }
     };
+
+    private boolean isMediaBroadcast(String action) {
+        if (action == null) return false;
+        return action.contains("metachanged") || action.contains("playstatechanged")
+                || action.contains("metadatachanged") || action.contains("METACHANGED")
+                || action.contains("playbackstatechanged");
+    }
+
+    private void handleMediaMetadata(Context ctx, Intent intent) {
+        String track = intent.getStringExtra("track");
+        String artist = intent.getStringExtra("artist");
+        String album = intent.getStringExtra("album");
+        boolean playing = intent.getBooleanExtra("playing", LockPrefs.isNpPlaying(ctx));
+        if (intent.hasExtra("playstate")) {
+            playing = intent.getBooleanExtra("playstate", playing);
+        }
+
+        String artPath = intent.getStringExtra("art_path");
+        String filePath = intent.getStringExtra("file_path");
+        if ((artPath == null || artPath.length() == 0) && filePath != null && new File(filePath).exists()) {
+            artPath = extractEmbeddedArt(ctx, filePath);
+        }
+        if ((artPath == null || artPath.length() == 0) && album != null && album.length() > 0) {
+            artPath = lookupMediaStoreAlbumArt(ctx, album, artist);
+        }
+
+        LockPrefs.saveNowPlaying(ctx, track, artist, album, playing, artPath);
+        ctx.sendBroadcast(new Intent(ACTION_NOW_PLAYING_UPDATED));
+    }
+
+    private String extractEmbeddedArt(Context ctx, String audioFilePath) {
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(audioFilePath);
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic != null && pic.length > 0) {
+                File out = new File(ctx.getCacheDir(), "now_playing_art.jpg");
+                FileOutputStream fos = new FileOutputStream(out);
+                fos.write(pic);
+                fos.flush();
+                fos.close();
+                return out.getAbsolutePath();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { mmr.release(); } catch (Throwable ignored) {}
+        }
+        return "";
+    }
+
+    private String lookupMediaStoreAlbumArt(Context ctx, String album, String artist) {
+        Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(
+                    MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI,
+                    new String[] { MediaStore.Audio.Albums.ALBUM_ART },
+                    MediaStore.Audio.Albums.ALBUM + "=?",
+                    new String[] { album }, null);
+            if (c != null && c.moveToFirst()) {
+                String art = c.getString(0);
+                if (art != null && new File(art).exists()) return art;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return "";
+    }
 
     @Override
     public void onCreate() {
@@ -51,6 +133,15 @@ public class LockScreenService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED);
+        // Standard Android 4.2.2 music metadata broadcasts
+        filter.addAction("com.android.music.metachanged");
+        filter.addAction("com.android.music.playstatechanged");
+        filter.addAction("com.metrosuite.media.METACHANGED");
+        filter.addAction("com.spotify.music.metadatachanged");
+        filter.addAction("com.spotify.music.playbackstatechanged");
+        filter.addAction("com.htc.music.metachanged");
+        filter.addAction("com.sec.android.app.music.metachanged");
+        filter.addAction("com.miui.player.metachanged");
         registerReceiver(screenReceiver, filter);
 
         startAsForeground();
@@ -69,9 +160,7 @@ public class LockScreenService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        try {
-            unregisterReceiver(screenReceiver);
-        } catch (Throwable ignored) {}
+        try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
         reenableStockKeyguard();
     }
 
@@ -86,7 +175,7 @@ public class LockScreenService extends Service {
         Notification n = new Notification.Builder(this)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("Metro Lock Screen active")
-                .setContentText("Tap to configure theme, photo, or PIN/password")
+                .setContentText("Tap to configure theme, photo, album art, or PIN/password")
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setPriority(Notification.PRIORITY_MIN)
@@ -98,13 +187,9 @@ public class LockScreenService extends Service {
         try {
             if (keyguardLock == null) {
                 KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-                if (km != null) {
-                    keyguardLock = km.newKeyguardLock("MetroLockScreen");
-                }
+                if (km != null) keyguardLock = km.newKeyguardLock("MetroLockScreen");
             }
-            if (keyguardLock != null) {
-                keyguardLock.disableKeyguard();
-            }
+            if (keyguardLock != null) keyguardLock.disableKeyguard();
         } catch (Throwable ignored) {}
     }
 

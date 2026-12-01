@@ -32,7 +32,17 @@ public class LockWallpaperView extends View {
     }
 
     public void reload() {
-        String path = LockPrefs.getPhotoPath(getContext());
+        Context ctx = getContext();
+        String path = null;
+        boolean useAlbumArt = LockPrefs.isFullscreenAlbumArt(ctx)
+                && LockPrefs.getNpTrack(ctx).length() > 0
+                && LockPrefs.getNpArtPath(ctx).length() > 0
+                && new File(LockPrefs.getNpArtPath(ctx)).exists();
+        if (useAlbumArt) {
+            path = LockPrefs.getNpArtPath(ctx);
+        } else {
+            path = LockPrefs.getPhotoPath(ctx);
+        }
         if (path == null || !path.equals(cachedPath)) {
             if (cachedBmp != null && !cachedBmp.isRecycled()) {
                 cachedBmp.recycle();
@@ -69,13 +79,16 @@ public class LockWallpaperView extends View {
         String mode = LockPrefs.getBgMode(ctx);
         int accent = MetroTheme.getAccentColor(ctx);
         boolean dark = MetroTheme.isDarkTheme(ctx);
+        boolean showingAlbumArt = LockPrefs.isFullscreenAlbumArt(ctx)
+                && LockPrefs.getNpTrack(ctx).length() > 0
+                && LockPrefs.getNpArtPath(ctx).length() > 0
+                && cachedBmp != null && !cachedBmp.isRecycled();
 
-        if (LockPrefs.BG_PHOTO.equals(mode) && cachedBmp != null && !cachedBmp.isRecycled()) {
+        if ((showingAlbumArt || LockPrefs.BG_PHOTO.equals(mode)) && cachedBmp != null && !cachedBmp.isRecycled()) {
             drawCenterCrop(canvas, cachedBmp, w, h);
-            // Smooth bottom scrim so white Zanfardino Sans Light clock is always crisp
-            paint.setShader(new LinearGradient(0, h * 0.45f, 0, h,
-                    0x00000000, 0x99000000, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, h * 0.45f, w, h, paint);
+            paint.setShader(new LinearGradient(0, h * 0.35f, 0, h,
+                    0x22000000, 0xBB000000, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, h * 0.35f, w, h, paint);
             paint.setShader(null);
             return;
         }

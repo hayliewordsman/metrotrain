@@ -341,29 +341,36 @@ public class MessageHubActivity extends Activity {
 
         final boolean isDirectSms = n.packageName != null && n.packageName.startsWith("sms:");
         final String smsTarget = isDirectSms ? n.packageName.substring(4) : null;
+        final boolean isReplyable = isDirectSms || isMessagingNotification(n);
 
-        final EditText replyBox = new EditText(this);
-        replyBox.setHint(isDirectSms ? "Type inline SMS reply..." : "Type quick reply (copied & opens thread)...");
-        replyBox.setTextColor(fg);
-        replyBox.setHintTextColor(MetroTheme.getSecondaryTextColor(this));
-        replyBox.setTypeface(MetroFonts.light(this));
-        replyBox.setBackgroundColor(MetroTheme.getBackgroundColor(this));
-        replyBox.setPadding(dp(10), dp(8), dp(10), dp(8));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(8);
-        replyBox.setLayoutParams(rlp);
-        drawer.addView(replyBox);
+        final EditText replyBox;
+        if (isReplyable) {
+            replyBox = new EditText(this);
+            replyBox.setHint(isDirectSms ? "Type inline SMS reply..." : "Type quick reply (copied & opens thread)...");
+            replyBox.setTextColor(fg);
+            replyBox.setHintTextColor(MetroTheme.getSecondaryTextColor(this));
+            replyBox.setTypeface(MetroFonts.light(this));
+            replyBox.setBackgroundColor(MetroTheme.getBackgroundColor(this));
+            replyBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            replyBox.setLayoutParams(rlp);
+            drawer.addView(replyBox);
+        } else {
+            replyBox = null;
+        }
 
         LinearLayout actionsRow = new LinearLayout(this);
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        // Primary Reply Button
-        TextView sendBtn = makeMetroButton(isDirectSms ? "send sms" : "open & reply", accent, onAccent);
+        // Primary Action Button
+        String primaryLabel = isDirectSms ? "send sms" : (isReplyable ? "open & reply" : "open app");
+        TextView sendBtn = makeMetroButton(primaryLabel, accent, onAccent);
         sendBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String text = replyBox.getText().toString().trim();
+                String text = replyBox != null ? replyBox.getText().toString().trim() : "";
                 if (isDirectSms && smsTarget != null) {
                     if (text.length() == 0) {
                         Toast.makeText(MessageHubActivity.this, "Enter a reply first", Toast.LENGTH_SHORT).show();
@@ -441,6 +448,23 @@ public class MessageHubActivity extends Activity {
 
         drawer.addView(actionsRow);
         return drawer;
+    }
+
+    private boolean isMessagingNotification(NotificationStore.CapturedNotification n) {
+        if (n == null) return false;
+        if (n.actions != null && !n.actions.isEmpty()) return true;
+        String pkg = n.packageName != null ? n.packageName.toLowerCase(Locale.US) : "";
+        String[] keywords = new String[] {
+            "mms", "sms", "messaging", "messenger", "whatsapp", "telegram", "thunder",
+            "discord", "signal", "slack", "skype", "viber", "line", "wechat", "talk",
+            "hangout", "chat", "mail", "gmail", "email", "inbox", "k9", "element",
+            "matrix", "irc", "twitter", "bluesky", "mastodon", "reddit", "snapchat",
+            "instagram", "facebook", "orca", "kik", "bbm", "aim", "icq", "xmpp"
+        };
+        for (String kw : keywords) {
+            if (pkg.contains(kw)) return true;
+        }
+        return false;
     }
 
     private void renderSmsThreadsTab() {
