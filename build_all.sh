@@ -63,6 +63,14 @@ build_apk() {
     cp "$app_dir/libs/armeabi-v7a/"*.so "$out/lib/armeabi-v7a/"
     cp "$app_dir/libs/x86/"*.so "$out/lib/x86/"
     (cd "$out" && zip -q unsigned.apk classes.dex lib/armeabi-v7a/*.so lib/x86/*.so)
+  elif [ "$include_jni" = "prebuilt-armv7" ]; then
+    mkdir -p "$out/lib/armeabi-v7a"
+    cp "$app_dir/libs/armeabi-v7a/"*.so "$out/lib/armeabi-v7a/"
+    (cd "$out" && zip -q unsigned.apk classes.dex lib/armeabi-v7a/*.so)
+  elif [ "$include_jni" = "prebuilt-x86" ]; then
+    mkdir -p "$out/lib/x86"
+    cp "$app_dir/libs/x86/"*.so "$out/lib/x86/"
+    (cd "$out" && zip -q unsigned.apk classes.dex lib/x86/*.so)
   else
     (cd "$out" && zip -q unsigned.apk classes.dex)
   fi
@@ -96,6 +104,8 @@ build_apk "MetroClock"      "$ROOT/metro-clock"      ""                         
 build_apk "MetroNotes"      "$ROOT/metro-notes"      ""                                                      "none"     ""
 build_apk "MetroMaps"       "$ROOT/metro-maps"       ""                                                      "none"     ""
 build_apk "MetroAI"         "$ROOT/metro-ai"         ""                                                      "none"     ""
+build_apk "MetroGram"       "$ROOT/metro-gram"       ""                                                      "prebuilt-armv7" ""
+build_apk "MetroGram-x86"   "$ROOT/metro-gram"       ""                                                      "prebuilt-x86"   ""
 
 echo "=== Building MetroKeyboard-en.apk (Slim English Dictionary, < 3 MB) ==="
 SLIM_STAGE="/tmp/metro-kb-slim-src"

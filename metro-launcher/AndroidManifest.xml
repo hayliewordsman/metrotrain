@@ -70,6 +70,14 @@
         </receiver>
 
         <receiver
+            android:name=".MetroGramHubReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.metrosuite.metrogram.NEW_MESSAGE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".LauncherThemeReceiver"
             android:exported="true">
             <intent-filter>

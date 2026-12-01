@@ -341,12 +341,15 @@ public class MessageHubActivity extends Activity {
 
         final boolean isDirectSms = n.packageName != null && n.packageName.startsWith("sms:");
         final String smsTarget = isDirectSms ? n.packageName.substring(4) : null;
-        final boolean isReplyable = isDirectSms || isMessagingNotification(n);
+        final boolean isMetroGram = n.packageName != null && n.packageName.startsWith("metrogram:");
+        final long mgChatId = isMetroGram ? parseLongSafe(n.packageName.substring(10)) : 0L;
+        final boolean isReplyable = isDirectSms || isMetroGram || isMessagingNotification(n);
 
         final EditText replyBox;
         if (isReplyable) {
             replyBox = new EditText(this);
-            replyBox.setHint(isDirectSms ? "Type inline SMS reply..." : "Type quick reply (copied & opens thread)...");
+            replyBox.setHint(isDirectSms ? "Type inline SMS reply..."
+                    : (isMetroGram ? "Type inline Telegram reply..." : "Type quick reply (copied & opens thread)..."));
             replyBox.setTextColor(fg);
             replyBox.setHintTextColor(MetroTheme.getSecondaryTextColor(this));
             replyBox.setTypeface(MetroFonts.light(this));
@@ -365,12 +368,28 @@ public class MessageHubActivity extends Activity {
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
 
         // Primary Action Button
-        String primaryLabel = isDirectSms ? "send sms" : (isReplyable ? "open & reply" : "open app");
+        String primaryLabel = isDirectSms ? "send sms"
+                : (isMetroGram ? "send telegram" : (isReplyable ? "open & reply" : "open app"));
         TextView sendBtn = makeMetroButton(primaryLabel, accent, onAccent);
         sendBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String text = replyBox != null ? replyBox.getText().toString().trim() : "";
+                if (isMetroGram && mgChatId != 0L) {
+                    if (text.length() == 0) {
+                        Toast.makeText(MessageHubActivity.this, "Enter a reply first", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Intent ri = new Intent(MetroGramHubReceiver.ACTION_SEND_REPLY);
+                    ri.putExtra("chat_id", mgChatId);
+                    ri.putExtra("text", text);
+                    sendBroadcast(ri);
+                    Toast.makeText(MessageHubActivity.this, "Telegram reply sent via MetroGram", Toast.LENGTH_SHORT).show();
+                    replyBox.setText("");
+                    expandedNotifId = null;
+                    renderContent();
+                    return;
+                }
                 if (isDirectSms && smsTarget != null) {
                     if (text.length() == 0) {
                         Toast.makeText(MessageHubActivity.this, "Enter a reply first", Toast.LENGTH_SHORT).show();
@@ -737,5 +756,9 @@ public class MessageHubActivity extends Activity {
         btn.setPadding(dp(16), dp(10), dp(16), dp(10));
         btn.setGravity(Gravity.CENTER);
         return btn;
+    }
+
+    private long parseLongSafe(String s) {
+        try { return Long.parseLong(s.trim()); } catch (Throwable t) { return 0L; }
     }
 }
