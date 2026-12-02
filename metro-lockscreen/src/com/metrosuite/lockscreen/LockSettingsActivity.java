@@ -48,6 +48,10 @@ public class LockSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (LockPrefs.isEnabled(this)) {
+            // Make sure the override is running (e.g. after an update or a task killer).
+            try { startService(new Intent(this, LockScreenService.class)); } catch (Throwable ignored) {}
+        }
         rebuildUi();
     }
 

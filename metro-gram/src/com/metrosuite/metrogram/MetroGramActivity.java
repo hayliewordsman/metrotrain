@@ -317,7 +317,7 @@ public class MetroGramActivity extends Activity implements TdBridge.Listener {
             root.addView(saveBtn);
         } else if ("authorizationStateWaitOtherDeviceConfirmation".equals(auth)) {
             root.addView(makeText("Scan this QR code with Telegram on your phone:", 18, fg));
-            root.addView(makeText("Telegram → Settings → Devices → Link Desktop Device", 14, fgSub));
+            root.addView(makeText("Telegram > Settings > Devices > Link Desktop Device", 14, fgSub));
 
             QrCodeView qr = new QrCodeView(this);
             qr.setQrText(extra);

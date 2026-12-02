@@ -37,6 +37,9 @@ public class PhotoViewerActivity extends Activity {
 
     public static final String EXTRA_PATHS = "paths";
     public static final String EXTRA_INDEX = "index";
+    public static final String EXTRA_USE_PENDING = "use_pending";
+    /** Path list handed over in-process by PhotosActivity (avoids TransactionTooLargeException). */
+    static ArrayList<String> sPendingPaths;
 
     private ArrayList<String> paths = new ArrayList<String>();
     private int index = 0;
@@ -58,11 +61,14 @@ public class PhotoViewerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Intent intent = getIntent();
-        if (intent != null && intent.hasExtra(EXTRA_PATHS)) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_USE_PENDING, false) && sPendingPaths != null) {
+            paths = new ArrayList<String>(sPendingPaths);
+            index = intent.getIntExtra(EXTRA_INDEX, 0);
+        } else if (intent != null && intent.hasExtra(EXTRA_PATHS)) {
             paths = intent.getStringArrayListExtra(EXTRA_PATHS);
             index = intent.getIntExtra(EXTRA_INDEX, 0);
         } else if (intent != null && intent.getData() != null) {
-            String p = intent.getData().getPath();
+            String p = resolveToPath(intent.getData());
             if (p != null) paths.add(p);
         }
         if (paths == null || paths.isEmpty()) {
@@ -84,9 +90,38 @@ public class PhotoViewerActivity extends Activity {
         showCurrentPhoto();
     }
 
+    /** Resolves file:// and content:// (MediaStore / gallery / file manager) URIs to a file path. */
+    private String resolveToPath(Uri uri) {
+        if ("file".equals(uri.getScheme())) return uri.getPath();
+        android.database.Cursor c = null;
+        try {
+            c = getContentResolver().query(uri, new String[] { MediaStore.Images.Media.DATA }, null, null, null);
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        try {
+            // Last resort: copy the stream into cache so any provider's image can be viewed.
+            java.io.InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            File out = new File(getCacheDir(), "shared_view.jpg");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            fos.close();
+            in.close();
+            return out.getAbsolutePath();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (imageView != null) imageView.setImageDrawable(null);
         if (currentBitmap != null && !currentBitmap.isRecycled()) {
             currentBitmap.recycle();
         }
@@ -199,7 +234,7 @@ public class PhotoViewerActivity extends Activity {
             public void run() {
                 String p = paths.get(index);
                 boolean now = PhotoRepository.toggleFavorite(PhotoViewerActivity.this, p);
-                favBtn.setText(now ? "★ fav" : "☆ fav");
+                updateFavButton(now);
             }
         });
         bottomBar.addView(favBtn);
@@ -245,20 +280,37 @@ public class PhotoViewerActivity extends Activity {
         File f = new File(p);
         titleTv.setText((index + 1) + "/" + paths.size() + "  " + f.getName());
         boolean fav = PhotoRepository.isFavorite(this, p);
-        favBtn.setText(fav ? "★ fav" : "☆ fav");
+        updateFavButton(fav);
 
         scale = 1.0f;
         transX = 0f;
         transY = 0f;
         imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
+        // Detach before recycling, otherwise a failed decode leaves the ImageView drawing a
+        // recycled bitmap ("Canvas: trying to use a recycled bitmap" crash).
+        imageView.setImageDrawable(null);
         if (currentBitmap != null && !currentBitmap.isRecycled()) {
             currentBitmap.recycle();
         }
+        currentBitmap = null;
         int maxW = Math.max(800, getResources().getDisplayMetrics().widthPixels);
         int maxH = Math.max(800, getResources().getDisplayMetrics().heightPixels);
-        currentBitmap = PhotoRepository.decodeSampled(p, maxW, maxH);
-        imageView.setImageBitmap(currentBitmap);
+        try {
+            currentBitmap = PhotoRepository.decodeSampled(p, maxW, maxH);
+        } catch (OutOfMemoryError oom) {
+            currentBitmap = PhotoRepository.decodeSampled(p, maxW / 2, maxH / 2);
+        }
+        if (currentBitmap != null) {
+            imageView.setImageBitmap(currentBitmap);
+        } else {
+            Toast.makeText(this, "Cannot open " + f.getName(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void updateFavButton(boolean fav) {
+        favBtn.setText(fav ? "unfavorite" : "favorite");
+        favBtn.setTextColor(fav ? MetroTheme.getAccentColor(this) : 0xFFFFFFFF);
     }
 
     private void applyTransform() {

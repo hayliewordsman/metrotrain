@@ -184,7 +184,7 @@ public class FileExplorerActivity extends Activity {
         plp.bottomMargin = dp(8);
         pathBar.setLayoutParams(plp);
 
-        TextView upBtn = makeText("↑ up", 15, accent);
+        TextView upBtn = makeText("up one level", 15, accent);
         upBtn.setPadding(0, 0, dp(14), 0);
         upBtn.setOnClickListener(new View.OnClickListener() {
             @Override

@@ -613,8 +613,27 @@ public final class LatinIME extends InputMethodService implements KeyboardAction
         mSuggestionStripView = (SuggestionStripView)view.findViewById(R.id.suggestion_strip_view);
         if (mSuggestionStripView != null)
             mSuggestionStripView.setListener(this, view);
+        applyMetroSuggestionsContainerTheme();
         if (LatinImeLogger.sVISUALDEBUG) {
             mKeyPreviewBackingView.setBackgroundColor(0x10FF0000);
+        }
+    }
+
+    /**
+     * On sw600dp/sw768dp tablets AOSP pads the suggestion strip with two side views that use the
+     * stock (grey) suggestionsStripBackgroundStyle. Paint the whole container, including those
+     * padding views, with the flat Metro strip colour so no grey bars show beside suggestions.
+     */
+    private void applyMetroSuggestionsContainerTheme() {
+        if (mSuggestionsContainer == null) return;
+        final int stripBg =
+                com.metrosuite.keyboard.MetroKeyRenderer.getSuggestionStripBackground(this);
+        mSuggestionsContainer.setBackgroundColor(stripBg);
+        if (mSuggestionsContainer instanceof android.view.ViewGroup) {
+            final android.view.ViewGroup group = (android.view.ViewGroup) mSuggestionsContainer;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                group.getChildAt(i).setBackgroundColor(stripBg);
+            }
         }
     }
 
@@ -745,6 +764,7 @@ public final class LatinIME extends InputMethodService implements KeyboardAction
             setPunctuationSuggestions();
             mSuggestionStripView.applyMetroTheme();
         }
+        applyMetroSuggestionsContainerTheme();
         mainKeyboardView.setBackgroundColor(
                 com.metrosuite.keyboard.MetroKeyRenderer.getKeyboardBackgroundColor(this));
         mainKeyboardView.invalidateAllKeys();

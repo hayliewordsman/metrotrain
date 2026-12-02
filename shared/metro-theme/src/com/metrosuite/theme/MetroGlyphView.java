@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 
 /**
@@ -23,6 +24,17 @@ public class MetroGlyphView extends View {
     public static final int GLYPH_PAUSE = 9;
     public static final int GLYPH_NEXT = 10;
     public static final int GLYPH_PLUS = 11;
+    public static final int GLYPH_BACKSPACE = 12;
+    public static final int GLYPH_SHUFFLE = 13;
+    public static final int GLYPH_REPEAT = 14;
+    public static final int GLYPH_REPEAT_ONE = 15;
+    public static final int GLYPH_STAR = 16;
+    public static final int GLYPH_STAR_OUTLINE = 17;
+    public static final int GLYPH_REFRESH = 18;
+    public static final int GLYPH_ARROW_UP = 19;
+    public static final int GLYPH_ARROW_RIGHT = 20;
+    public static final int GLYPH_MUSIC_NOTE = 21;
+    public static final int GLYPH_BACK = 22;
 
     private int glyphType;
     private int color;
@@ -167,6 +179,102 @@ public class MetroGlyphView extends View {
                 c.drawRect(cx + g / 2f, cy - r * 0.72f, cx + g / 2f + bw, cy + r * 0.72f, paint);
                 break;
             }
+            case GLYPH_BACKSPACE: {
+                // Windows 8 calculator style: left-pointing key outline with an X inside
+                paint.setStyle(Paint.Style.STROKE);
+                float bw = r * 1.05f, bh = r * 0.72f;
+                path.reset();
+                path.moveTo(cx - bw, cy);
+                path.lineTo(cx - bw * 0.45f, cy - bh);
+                path.lineTo(cx + bw, cy - bh);
+                path.lineTo(cx + bw, cy + bh);
+                path.lineTo(cx - bw * 0.45f, cy + bh);
+                path.close();
+                c.drawPath(path, paint);
+                float xc = cx + bw * 0.22f, xs = bh * 0.42f;
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(xc - xs, cy - xs, xc + xs, cy + xs, paint);
+                c.drawLine(xc - xs, cy + xs, xc + xs, cy - xs, paint);
+                break;
+            }
+            case GLYPH_SHUFFLE: {
+                paint.setStyle(Paint.Style.STROKE);
+                float hw = r * 0.9f, hh = r * 0.55f;
+                c.drawLine(cx - hw, cy - hh, cx + hw * 0.7f, cy + hh, paint);
+                c.drawLine(cx - hw, cy + hh, cx + hw * 0.7f, cy - hh, paint);
+                drawArrowHead(c, cx + hw, cy + hh, 0f, r * 0.38f);
+                drawArrowHead(c, cx + hw, cy - hh, 0f, r * 0.38f);
+                break;
+            }
+            case GLYPH_REPEAT:
+            case GLYPH_REPEAT_ONE: {
+                paint.setStyle(Paint.Style.STROKE);
+                float hw = r * 0.9f, hh = r * 0.55f;
+                c.drawLine(cx - hw, cy - hh, cx + hw * 0.6f, cy - hh, paint);
+                c.drawLine(cx - hw, cy - hh, cx - hw, cy + hh * 0.2f, paint);
+                c.drawLine(cx + hw, cy + hh, cx - hw * 0.6f, cy + hh, paint);
+                c.drawLine(cx + hw, cy + hh, cx + hw, cy - hh * 0.2f, paint);
+                drawArrowHead(c, cx + hw * 0.95f, cy - hh, 0f, r * 0.34f);
+                drawArrowHead(c, cx - hw * 0.95f, cy + hh, 180f, r * 0.34f);
+                if (glyphType == GLYPH_REPEAT_ONE) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    paint.setTextSize(r * 0.8f);
+                    c.drawText("1", cx, cy + r * 0.28f, paint);
+                }
+                break;
+            }
+            case GLYPH_STAR:
+            case GLYPH_STAR_OUTLINE: {
+                paint.setStyle(glyphType == GLYPH_STAR ? Paint.Style.FILL : Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.5f, stroke * 0.7f));
+                path.reset();
+                float outer = r * 1.0f, inner = r * 0.42f;
+                for (int i = 0; i < 10; i++) {
+                    double ang = Math.PI / 5.0 * i - Math.PI / 2.0;
+                    float rad = (i % 2 == 0) ? outer : inner;
+                    float px = cx + (float) (Math.cos(ang) * rad);
+                    float py = cy + r * 0.08f + (float) (Math.sin(ang) * rad);
+                    if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+                }
+                path.close();
+                c.drawPath(path, paint);
+                break;
+            }
+            case GLYPH_REFRESH: {
+                paint.setStyle(Paint.Style.STROKE);
+                RectF oval = new RectF(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f);
+                c.drawArc(oval, -60f, 300f, false, paint);
+                float ax = cx + (float) (Math.cos(Math.toRadians(-60)) * r * 0.8f);
+                float ay = cy + (float) (Math.sin(Math.toRadians(-60)) * r * 0.8f);
+                drawArrowHead(c, ax, ay, 30f, r * 0.36f);
+                break;
+            }
+            case GLYPH_ARROW_UP:
+            case GLYPH_ARROW_RIGHT:
+            case GLYPH_BACK: {
+                paint.setStyle(Paint.Style.STROKE);
+                float len = r * 0.85f;
+                float deg = glyphType == GLYPH_ARROW_UP ? -90f : (glyphType == GLYPH_BACK ? 180f : 0f);
+                double rad = Math.toRadians(deg);
+                float tx = cx + (float) (Math.cos(rad) * len), ty = cy + (float) (Math.sin(rad) * len);
+                float bx = cx - (float) (Math.cos(rad) * len), by = cy - (float) (Math.sin(rad) * len);
+                c.drawLine(bx, by, tx, ty, paint);
+                drawArrowHead(c, tx, ty, deg, r * 0.5f);
+                break;
+            }
+            case GLYPH_MUSIC_NOTE: {
+                paint.setStyle(Paint.Style.FILL);
+                float headR = r * 0.3f;
+                c.drawCircle(cx - r * 0.45f, cy + r * 0.55f, headR, paint);
+                c.drawCircle(cx + r * 0.6f, cy + r * 0.35f, headR, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                c.drawLine(cx - r * 0.45f + headR, cy + r * 0.55f, cx - r * 0.45f + headR, cy - r * 0.75f, paint);
+                c.drawLine(cx + r * 0.6f + headR, cy + r * 0.35f, cx + r * 0.6f + headR, cy - r * 0.95f, paint);
+                c.drawLine(cx - r * 0.45f + headR, cy - r * 0.75f, cx + r * 0.6f + headR, cy - r * 0.95f, paint);
+                break;
+            }
             case GLYPH_PLUS: {
                 paint.setStyle(Paint.Style.STROKE);
                 c.drawLine(cx - r * 0.72f, cy, cx + r * 0.72f, cy, paint);
@@ -174,5 +282,20 @@ public class MetroGlyphView extends View {
                 break;
             }
         }
+    }
+
+    /** Draws a filled triangular arrow head whose tip is at (x, y), pointing toward angle deg. */
+    private void drawArrowHead(Canvas c, float x, float y, float deg, float size) {
+        Paint.Style prev = paint.getStyle();
+        paint.setStyle(Paint.Style.FILL);
+        double a = Math.toRadians(deg);
+        double back = Math.PI * 0.82;
+        path.reset();
+        path.moveTo(x, y);
+        path.lineTo(x + (float) (Math.cos(a + back) * size), y + (float) (Math.sin(a + back) * size));
+        path.lineTo(x + (float) (Math.cos(a - back) * size), y + (float) (Math.sin(a - back) * size));
+        path.close();
+        c.drawPath(path, paint);
+        paint.setStyle(prev);
     }
 }

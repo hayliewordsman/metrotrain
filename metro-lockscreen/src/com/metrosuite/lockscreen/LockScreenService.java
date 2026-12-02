@@ -45,8 +45,16 @@ public class LockScreenService extends Service {
                 return;
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                MediaRemote.ensureRegistered(context);
                 if (LockPrefs.isEnabled(context) && !inCall) {
                     launchLockScreen(context);
+                }
+                return;
+            }
+            if ("com.metrosuite.media.STOPPED".equals(action)) {
+                if (!MediaRemote.isRemoteClientActive()) {
+                    LockPrefs.clearNowPlaying(context);
+                    context.sendBroadcast(new Intent(ACTION_NOW_PLAYING_UPDATED));
                 }
                 return;
             }
@@ -64,6 +72,9 @@ public class LockScreenService extends Service {
     }
 
     private void handleMediaMetadata(Context ctx, Intent intent) {
+        // Players with a RemoteControlClient (incl. Metro Music) are tracked precisely by
+        // MediaRemote; these legacy broadcasts are only a fallback for players without one.
+        if (MediaRemote.isRemoteClientActive()) return;
         String track = intent.getStringExtra("track");
         String artist = intent.getStringExtra("artist");
         String album = intent.getStringExtra("album");
@@ -82,7 +93,19 @@ public class LockScreenService extends Service {
         }
 
         LockPrefs.saveNowPlaying(ctx, track, artist, album, playing, artPath);
+        LockPrefs.setNpSourcePackage(ctx, sourcePackageFor(intent));
         ctx.sendBroadcast(new Intent(ACTION_NOW_PLAYING_UPDATED));
+    }
+
+    /** "com.spotify.music.metadatachanged" -> "com.spotify.music" (used to detect force-close). */
+    private static String sourcePackageFor(Intent intent) {
+        String pkg = intent.getStringExtra("package");
+        if (pkg != null && pkg.length() > 0) return pkg;
+        String a = intent.getAction();
+        if (a == null) return "";
+        if (a.startsWith("com.metrosuite.media.")) return "com.metrosuite.media";
+        int dot = a.lastIndexOf('.');
+        return dot > 0 ? a.substring(0, dot) : "";
     }
 
     private String extractEmbeddedArt(Context ctx, String audioFilePath) {
@@ -142,7 +165,9 @@ public class LockScreenService extends Service {
         filter.addAction("com.htc.music.metachanged");
         filter.addAction("com.sec.android.app.music.metachanged");
         filter.addAction("com.miui.player.metachanged");
+        filter.addAction("com.metrosuite.media.STOPPED");
         registerReceiver(screenReceiver, filter);
+        MediaRemote.start(this);
 
         startAsForeground();
     }
@@ -161,6 +186,7 @@ public class LockScreenService extends Service {
     public void onDestroy() {
         super.onDestroy();
         try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
+        MediaRemote.stop();
         reenableStockKeyguard();
     }
 

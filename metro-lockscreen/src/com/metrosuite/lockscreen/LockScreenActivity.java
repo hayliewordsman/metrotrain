@@ -92,6 +92,8 @@ public class LockScreenActivity extends Activity {
                     || Intent.ACTION_TIME_CHANGED.equals(action)
                     || Intent.ACTION_DATE_CHANGED.equals(action)) {
                 updateClockAndStatus();
+                // Drop Now Playing from players that were closed while the lock screen is up.
+                MediaRemote.expireStale(LockScreenActivity.this);
             } else if (LockScreenService.ACTION_NOW_PLAYING_UPDATED.equals(action)) {
                 if (wallpaperView != null) wallpaperView.reload();
                 updateNowPlayingUi();
@@ -131,6 +133,7 @@ public class LockScreenActivity extends Activity {
             registerReceiver(statusReceiver, f);
             registered = true;
         }
+        MediaRemote.ensureRegistered(this);
         if (wallpaperView != null) wallpaperView.reload();
         updateClockAndStatus();
         updateNowPlayingUi();
@@ -243,9 +246,12 @@ public class LockScreenActivity extends Activity {
             @Override
             public void onClick(View v) {
                 sendMediaControl(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "play_pause");
-                boolean next = !LockPrefs.isNpPlaying(LockScreenActivity.this);
-                LockPrefs.saveNowPlaying(LockScreenActivity.this, null, null, null, next, null);
-                updateNowPlayingUi();
+                if (!MediaRemote.isRemoteClientActive()) {
+                    // Broadcast-only players don't report state back promptly; flip the icon now.
+                    boolean next = !LockPrefs.isNpPlaying(LockScreenActivity.this);
+                    LockPrefs.saveNowPlaying(LockScreenActivity.this, null, null, null, next, null);
+                    updateNowPlayingUi();
+                }
             }
         });
         mediaBtns.addView(ppBox);
@@ -338,20 +344,9 @@ public class LockScreenActivity extends Activity {
     }
 
     private void sendMediaControl(int keyCode, String metroCmd) {
-        // 1. Direct broadcast for Metro Music & Video
-        Intent direct = new Intent("com.metrosuite.media.CONTROL");
-        direct.putExtra("cmd", metroCmd);
-        sendBroadcast(direct);
-
-        // 2. Standard Android 4.2.2 ACTION_MEDIA_BUTTON key event for third-party music apps
-        long now = android.os.SystemClock.uptimeMillis();
-        Intent down = new Intent(Intent.ACTION_MEDIA_BUTTON);
-        down.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
-        sendOrderedBroadcast(down, null);
-
-        Intent up = new Intent(Intent.ACTION_MEDIA_BUTTON);
-        up.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
-        sendOrderedBroadcast(up, null);
+        // Routed to whichever app currently owns the media buttons (Metro Music, Spotify,
+        // Play Music, Poweramp, ...), exactly like a headset or the stock keyguard would.
+        MediaRemote.sendMediaKey(this, keyCode);
     }
 
     private void attachSlideUpGesture(final View curtain) {

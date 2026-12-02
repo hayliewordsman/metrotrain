@@ -48,6 +48,8 @@ public class PeopleActivity extends Activity {
 
     private List<ContactsRepository.ContactItem> allContacts = new ArrayList<ContactsRepository.ContactItem>();
     private ContactsRepository.ContactItem selectedContact = null;
+    /** The device owner's "me" card (null until a profile is set up). */
+    private ContactsRepository.ContactItem meContact = null;
     private boolean favoritesOnly = false;
     private String searchQuery = "";
 
@@ -69,6 +71,7 @@ public class PeopleActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         allContacts = ContactsRepository.loadContacts(this);
+        meContact = ContactsRepository.loadProfile(this);
         buildUi();
     }
 
@@ -107,9 +110,13 @@ public class PeopleActivity extends Activity {
 
     private void reloadAndRebuild() {
         long prevId = selectedContact != null ? selectedContact.id : -1L;
+        boolean prevWasMe = selectedContact != null && selectedContact.isProfile;
         allContacts = ContactsRepository.loadContacts(this);
+        meContact = ContactsRepository.loadProfile(this);
         selectedContact = null;
-        if (prevId >= 0) {
+        if (prevWasMe) {
+            selectedContact = meContact;
+        } else if (prevId >= 0) {
             for (ContactsRepository.ContactItem c : allContacts) {
                 if (c.id == prevId) {
                     selectedContact = c;
@@ -173,7 +180,7 @@ public class PeopleActivity extends Activity {
         addBtn.setBackgroundColor(accent);
         addBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         addBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showAddContactDialog(); }
+            @Override public void onClick(View v) { showContactEditor(null, false); }
         });
         top.addView(addBtn);
 
@@ -299,6 +306,10 @@ public class PeopleActivity extends Activity {
             filtered.add(c);
         }
 
+        if (!favoritesOnly && q.length() == 0) {
+            listContainer.addView(buildMeCardRow(accent, onAccent, fg, fgSub));
+        }
+
         if (filtered.isEmpty()) {
             listContainer.addView(makeText(
                     favoritesOnly ? "No favorite contacts yet." : "No contacts found. Tap '+ new' to add one.",
@@ -341,22 +352,10 @@ public class PeopleActivity extends Activity {
             LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(44), dp(44));
             avLp.rightMargin = dp(12);
             av.setLayoutParams(avLp);
-            Bitmap photo = ContactsRepository.loadContactPhoto(this, item.id);
-            if (photo != null) {
-                ImageView iv = new ImageView(this);
-                iv.setImageBitmap(photo);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                av.addView(iv, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            } else {
-                TextView init = makeText(item.displayName.substring(0, 1).toUpperCase(Locale.getDefault()), 20, onAccent);
-                init.setGravity(Gravity.CENTER);
-                av.addView(init, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            }
+            fillAvatar(av, item, 20, onAccent);
             row.addView(av);
 
-            TextView name = makeText(item.displayName + (item.starred ? " ★" : ""), 19, fg);
+            TextView name = makeText(item.displayName + (item.starred ? "  (fav)" : ""), 19, fg);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(name);
@@ -406,34 +405,34 @@ public class PeopleActivity extends Activity {
         LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(86), dp(86));
         avLp.rightMargin = dp(16);
         av.setLayoutParams(avLp);
-        Bitmap photo = ContactsRepository.loadContactPhoto(this, item.id);
-        if (photo != null) {
-            ImageView iv = new ImageView(this);
-            iv.setImageBitmap(photo);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            av.addView(iv, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        } else {
-            TextView init = makeText(item.displayName.substring(0, 1).toUpperCase(Locale.getDefault()), 38, onAccent);
-            init.setGravity(Gravity.CENTER);
-            av.addView(init, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
+        fillAvatar(av, item, 38, onAccent);
         hero.addView(av);
 
         LinearLayout nameCol = new LinearLayout(this);
         nameCol.setOrientation(LinearLayout.VERTICAL);
+        if (item.isProfile) nameCol.addView(makeText("ME", 12, accent));
         nameCol.addView(makeText(item.displayName, 28, fg));
-        TextView starBtn = makeText(item.starred ? "★ favorite (tap to remove)" : "☆ add to favorites", 14, accent);
-        starBtn.setPadding(0, dp(6), 0, dp(4));
-        starBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ContactsRepository.setStarred(PeopleActivity.this, item.id, !item.starred);
-                reloadAndRebuild();
-            }
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(6), 0, dp(4));
+        if (!item.isProfile) {
+            TextView starBtn = makeText(item.starred ? "remove favorite" : "add to favorites", 14, accent);
+            starBtn.setPadding(0, 0, dp(18), 0);
+            starBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ContactsRepository.setStarred(PeopleActivity.this, item.id, !item.starred);
+                    reloadAndRebuild();
+                }
+            });
+            actions.addView(starBtn);
+        }
+        TextView editBtn = makeText("edit", 14, accent);
+        editBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showContactEditor(item, item.isProfile); }
         });
-        nameCol.addView(starBtn);
+        actions.addView(editBtn);
+        nameCol.addView(actions);
         hero.addView(nameCol);
         container.addView(hero);
 
@@ -504,6 +503,8 @@ public class PeopleActivity extends Activity {
             container.addView(makeText(item.note, 15, fg));
         }
 
+        if (item.isProfile) return;
+
         // Delete button
         TextView del = makeFlatBtn("delete contact", 0xFFA20025, 0xFFFFFFFF);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
@@ -530,33 +531,116 @@ public class PeopleActivity extends Activity {
         container.addView(del);
     }
 
-    private void showAddContactDialog() {
+    /** Me-card row shown at the top of the "all" list (WP8 People hub "me" tile). */
+    private View buildMeCardRow(int accent, int onAccent, int fg, int fgSub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(6), dp(4), dp(10));
+        if (meContact != null && selectedContact != null && selectedContact.isProfile && isLandscape()) {
+            row.setBackgroundColor(MetroTheme.withAlpha(accent, 55));
+        }
+
+        FrameLayout av = new FrameLayout(this);
+        av.setBackgroundColor(accent);
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        avLp.rightMargin = dp(14);
+        av.setLayoutParams(avLp);
+        if (meContact != null) {
+            fillAvatar(av, meContact, 28, onAccent);
+        } else {
+            TextView plus = makeText("+", 30, onAccent);
+            plus.setGravity(Gravity.CENTER);
+            av.addView(plus, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        row.addView(av);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(makeText("me", 13, accent));
+        TextView nm = makeText(meContact != null ? meContact.displayName : "set up your me card", 22, meContact != null ? fg : fgSub);
+        nm.setSingleLine(true);
+        nm.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(nm);
+        row.addView(col);
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (meContact == null) {
+                    showContactEditor(null, true);
+                    return;
+                }
+                selectedContact = meContact;
+                if (isLandscape() && detailPane != null) {
+                    detailPane.removeAllViews();
+                    renderContactDetail(detailPane, meContact, false);
+                    populateList();
+                } else {
+                    buildUi();
+                }
+            }
+        });
+        return row;
+    }
+
+    /** Initial-letter tile with the contact photo loaded asynchronously on top of it. */
+    private void fillAvatar(FrameLayout av, ContactsRepository.ContactItem item, int initialSp, int onAccent) {
+        TextView init = makeText(item.displayName.substring(0, 1).toUpperCase(Locale.getDefault()), initialSp, onAccent);
+        init.setGravity(Gravity.CENTER);
+        av.addView(init, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        av.addView(iv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ContactsRepository.loadPhotoAsync(this, item, iv);
+    }
+
+    /**
+     * Add / edit dialog. existing == null creates a new contact (or the me card when
+     * profile == true); otherwise the contact (or me card) is edited in place.
+     */
+    private void showContactEditor(final ContactsRepository.ContactItem existing, final boolean profile) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(18), dp(10), dp(18), dp(6));
 
+        if (existing != null) ContactsRepository.populateDetails(this, existing);
+
         final EditText nameIn = new EditText(this);
-        nameIn.setHint("Full Name");
+        nameIn.setHint(profile ? "Your Name" : "Full Name");
         nameIn.setTypeface(MetroFonts.light(this));
+        nameIn.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        if (existing != null && !"(No Name)".equals(existing.displayName)) nameIn.setText(existing.displayName);
         form.addView(nameIn);
 
         final EditText phoneIn = new EditText(this);
         phoneIn.setHint("Phone Number");
         phoneIn.setTypeface(MetroFonts.light(this));
+        phoneIn.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        if (existing != null && !existing.phones.isEmpty()) phoneIn.setText(existing.phones.get(0));
         form.addView(phoneIn);
 
         final EditText emailIn = new EditText(this);
         emailIn.setHint("Email Address");
         emailIn.setTypeface(MetroFonts.light(this));
+        emailIn.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        if (existing != null && !existing.emails.isEmpty()) emailIn.setText(existing.emails.get(0));
         form.addView(emailIn);
 
         final EditText noteIn = new EditText(this);
         noteIn.setHint("Notes (optional)");
         noteIn.setTypeface(MetroFonts.light(this));
+        if (existing != null) noteIn.setText(existing.note);
         form.addView(noteIn);
 
+        String title = existing != null ? (profile ? "Edit Me Card" : "Edit Contact")
+                : (profile ? "Set Up Me Card" : "New Contact");
         new AlertDialog.Builder(this)
-                .setTitle("New Contact")
+                .setTitle(title)
                 .setView(form)
                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     @Override
@@ -566,9 +650,22 @@ public class PeopleActivity extends Activity {
                             Toast.makeText(PeopleActivity.this, "Enter a name", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        boolean ok = ContactsRepository.addContact(PeopleActivity.this,
-                                n, phoneIn.getText().toString(), emailIn.getText().toString(), noteIn.getText().toString());
-                        Toast.makeText(PeopleActivity.this, ok ? "Contact saved" : "Could not save contact", Toast.LENGTH_SHORT).show();
+                        String ph = phoneIn.getText().toString();
+                        String em = emailIn.getText().toString();
+                        String no = noteIn.getText().toString();
+                        boolean ok;
+                        if (existing != null) {
+                            ok = ContactsRepository.updateContact(PeopleActivity.this, existing, n, ph, em, no);
+                        } else if (profile) {
+                            ok = ContactsRepository.createProfile(PeopleActivity.this, n, ph, em, no);
+                        } else {
+                            ok = ContactsRepository.addContact(PeopleActivity.this, n, ph, em, no);
+                        }
+                        Toast.makeText(PeopleActivity.this, ok ? "Saved" : "Could not save", Toast.LENGTH_SHORT).show();
+                        if (ok && profile && existing == null) {
+                            meContact = ContactsRepository.loadProfile(PeopleActivity.this);
+                            selectedContact = meContact;
+                        }
                         reloadAndRebuild();
                     }
                 })

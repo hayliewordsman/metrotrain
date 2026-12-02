@@ -350,6 +350,37 @@ public class CalculatorActivity extends Activity {
 
     private View makeKeyButton(final String label, int sp, final int normalBg, final int normalFg,
             final int accent, final int onAccent) {
+        if ("⌫".equals(label)) {
+            // Zanfardino Sans and the Android 4.2.2 system fonts have no U+232B glyph, so the
+            // backspace key is drawn on a canvas instead of showing an empty/missing symbol.
+            final android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            box.setBackgroundColor(normalBg);
+            final com.metrosuite.theme.MetroGlyphView glyph = new com.metrosuite.theme.MetroGlyphView(
+                    this, com.metrosuite.theme.MetroGlyphView.GLYPH_BACKSPACE, normalFg);
+            int size = dp(Math.max(26, sp + 10));
+            box.addView(glyph, new android.widget.FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+            box.setContentDescription("backspace");
+            box.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                        box.setBackgroundColor(accent);
+                        glyph.setGlyph(com.metrosuite.theme.MetroGlyphView.GLYPH_BACKSPACE, onAccent);
+                    } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                        box.setBackgroundColor(normalBg);
+                        glyph.setGlyph(com.metrosuite.theme.MetroGlyphView.GLYPH_BACKSPACE, normalFg);
+                    }
+                    return false;
+                }
+            });
+            box.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { onKeyPress(label); }
+            });
+            box.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { onKeyPress("C"); return true; }
+            });
+            return box;
+        }
         final TextView tv = makeText(label, sp, normalFg);
         tv.setBackgroundColor(normalBg);
         tv.setGravity(Gravity.CENTER);

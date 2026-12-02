@@ -34,6 +34,8 @@ public final class LockPrefs {
     private static final String KEY_NP_ALBUM = "np_album";
     private static final String KEY_NP_PLAYING = "np_playing";
     private static final String KEY_NP_ART_PATH = "np_art_path";
+    private static final String KEY_NP_UPDATED = "np_updated_at";
+    private static final String KEY_NP_SOURCE_PKG = "np_source_pkg";
 
     private LockPrefs() {}
 
@@ -132,8 +134,29 @@ public final class LockPrefs {
         if (album != null) ed.putString(KEY_NP_ALBUM, album);
         ed.putBoolean(KEY_NP_PLAYING, playing);
         if (artPath != null) ed.putString(KEY_NP_ART_PATH, artPath);
+        ed.putLong(KEY_NP_UPDATED, System.currentTimeMillis());
         ed.commit();
     }
+
+    /** Removes all Now Playing info so the lock screen hides its media controls. */
+    public static void clearNowPlaying(Context ctx) {
+        sp(ctx).edit()
+                .putString(KEY_NP_TRACK, "")
+                .putString(KEY_NP_ARTIST, "")
+                .putString(KEY_NP_ALBUM, "")
+                .putString(KEY_NP_ART_PATH, "")
+                .putBoolean(KEY_NP_PLAYING, false)
+                .putString(KEY_NP_SOURCE_PKG, "")
+                .putLong(KEY_NP_UPDATED, 0L)
+                .commit();
+    }
+
+    public static void setNpSourcePackage(Context ctx, String pkg) {
+        sp(ctx).edit().putString(KEY_NP_SOURCE_PKG, pkg != null ? pkg : "").commit();
+    }
+
+    public static String getNpSourcePackage(Context ctx) { return sp(ctx).getString(KEY_NP_SOURCE_PKG, ""); }
+    public static long getNpUpdatedAt(Context ctx) { return sp(ctx).getLong(KEY_NP_UPDATED, 0L); }
 
     public static String getNpTrack(Context ctx) { return sp(ctx).getString(KEY_NP_TRACK, ""); }
     public static String getNpArtist(Context ctx) { return sp(ctx).getString(KEY_NP_ARTIST, ""); }

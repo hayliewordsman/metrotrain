@@ -6,7 +6,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -56,27 +60,81 @@ public class PhotosActivity extends Activity {
         }
     };
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean loading = false;
+    private boolean libraryDirty = true;
+    private String chromeThemeKey = "";
+    private int loadGeneration = 0;
+
+    /** Marks the library dirty whenever MediaStore images change (new photo, delete, SD mount). */
+    private final ContentObserver mediaObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            libraryDirty = true;
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        reloadPhotos();
         buildChrome();
         renderContent();
+        try {
+            getContentResolver().registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver);
+        } catch (Throwable ignored) {}
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         registerReceiver(themeReceiver, new IntentFilter(PhotosThemeReceiver.ACTION_PHOTOS_REFRESH));
-        reloadPhotos();
-        buildChrome();
-        renderContent();
+        if (!currentThemeKey().equals(chromeThemeKey)) {
+            buildChrome();
+            renderContent();
+        }
+        if (libraryDirty) startLibraryLoad();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         try { unregisterReceiver(themeReceiver); } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        try { getContentResolver().unregisterContentObserver(mediaObserver); } catch (Throwable ignored) {}
+    }
+
+    private String currentThemeKey() {
+        return MetroTheme.getAccentKey(this) + "/" + MetroTheme.isDarkTheme(this);
+    }
+
+    /** Queries MediaStore off the UI thread so big libraries never freeze (ANR) the app. */
+    private void startLibraryLoad() {
+        libraryDirty = false;
+        loading = allPhotos.isEmpty();
+        if (loading) renderContent();
+        final int gen = ++loadGeneration;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<PhotoRepository.PhotoItem> photos = PhotoRepository.loadAllPhotos(PhotosActivity.this);
+                final List<PhotoRepository.AlbumBucket> grouped = PhotoRepository.groupByAlbum(photos);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen != loadGeneration || isFinishing()) return;
+                        loading = false;
+                        allPhotos = photos;
+                        albums = grouped;
+                        renderContent();
+                    }
+                });
+            }
+        }, "metro-photos-scan").start();
     }
 
     @Override
@@ -94,11 +152,6 @@ public class PhotosActivity extends Activity {
             return;
         }
         super.onBackPressed();
-    }
-
-    private void reloadPhotos() {
-        allPhotos = PhotoRepository.loadAllPhotos(this);
-        albums = PhotoRepository.groupByAlbum(allPhotos);
     }
 
     private boolean isLandscape() {
@@ -159,6 +212,7 @@ public class PhotosActivity extends Activity {
         root.addView(contentHost);
 
         setContentView(root);
+        chromeThemeKey = currentThemeKey();
         updateTabColors();
     }
 
@@ -188,6 +242,13 @@ public class PhotosActivity extends Activity {
     private void renderContent() {
         if (contentHost == null) return;
         contentHost.removeAllViews();
+
+        if (loading) {
+            TextView wait = makeText("loading photos...", 20, MetroTheme.getSecondaryTextColor(this));
+            wait.setPadding(0, dp(24), 0, 0);
+            contentHost.addView(wait);
+            return;
+        }
 
         if (openAlbumName != null) {
             List<PhotoRepository.PhotoItem> filtered = new ArrayList<PhotoRepository.PhotoItem>();
@@ -247,20 +308,27 @@ public class PhotosActivity extends Activity {
             @Override public long getItemId(int pos) { return photos.get(pos).id; }
             @Override
             public View getView(final int pos, View convertView, ViewGroup parent) {
-                ImageView iv = (convertView instanceof ImageView) ? (ImageView) convertView : new ImageView(PhotosActivity.this);
-                iv.setLayoutParams(new GridView.LayoutParams(cellSize, cellSize));
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setBackgroundColor(surface);
+                ImageView iv;
+                if (convertView instanceof ImageView) {
+                    iv = (ImageView) convertView;
+                } else {
+                    iv = new ImageView(PhotosActivity.this);
+                    iv.setLayoutParams(new GridView.LayoutParams(cellSize, cellSize));
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    iv.setBackgroundColor(surface);
+                }
                 PhotoRepository.loadThumbnailAsync(PhotosActivity.this, photos.get(pos), cellSize, iv);
-                iv.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        openViewer(photos, pos);
-                    }
-                });
                 return iv;
             }
         });
+        grid.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(android.widget.AdapterView<?> parent, View view, int pos, long id) {
+                openViewer(photos, pos);
+            }
+        });
+        grid.setSelector(new android.graphics.drawable.ColorDrawable(MetroTheme.withAlpha(MetroTheme.getAccentColor(this), 90)));
+        grid.setDrawSelectorOnTop(true);
         contentHost.addView(grid, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
@@ -354,7 +422,9 @@ public class PhotosActivity extends Activity {
         ArrayList<String> paths = new ArrayList<String>(list.size());
         for (PhotoRepository.PhotoItem p : list) paths.add(p.path);
         Intent i = new Intent(this, PhotoViewerActivity.class);
-        i.putStringArrayListExtra(PhotoViewerActivity.EXTRA_PATHS, paths);
+        // Large libraries would overflow the 1 MB binder limit if sent as an extra.
+        PhotoViewerActivity.sPendingPaths = paths;
+        i.putExtra(PhotoViewerActivity.EXTRA_USE_PENDING, true);
         i.putExtra(PhotoViewerActivity.EXTRA_INDEX, index);
         startActivity(i);
     }

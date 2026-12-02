@@ -20,8 +20,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * MediaStore photo scanner, album grouper, favorites persistence, and async
@@ -59,9 +60,17 @@ public final class PhotoRepository {
     private static final String PREFS = "metro_photos_prefs";
     private static final String KEY_FAVS = "favorite_paths";
 
-    private static final ExecutorService sPool = Executors.newFixedThreadPool(3);
+    /**
+     * LIFO thumbnail queue: the most recently requested (i.e. currently visible) cells decode
+     * first, so fast flinging through thousands of photos never starves the screen.
+     */
+    private static final ThreadPoolExecutor sPool = new ThreadPoolExecutor(
+            2, 2, 30L, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>() {
+                @Override public boolean offer(Runnable r) { return offerFirst(r); }
+            });
     private static final Handler sMain = new Handler(Looper.getMainLooper());
-    private static final LruCache<String, Bitmap> sCache = new LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    private static final LruCache<String, Bitmap> sCache = new LruCache<String, Bitmap>(
+            (int) Math.min(24L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 6)) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return value.getByteCount();
@@ -72,6 +81,16 @@ public final class PhotoRepository {
 
     public static List<PhotoItem> loadAllPhotos(Context ctx) {
         List<PhotoItem> list = new ArrayList<PhotoItem>();
+        // Primary storage first, then the internal-content table some 4.2.2 OEM ROMs use for
+        // pictures saved on internal flash.
+        queryInto(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, list);
+        if (list.isEmpty()) {
+            queryInto(ctx, MediaStore.Images.Media.INTERNAL_CONTENT_URI, list);
+        }
+        return list;
+    }
+
+    private static void queryInto(Context ctx, android.net.Uri uri, List<PhotoItem> list) {
         Cursor c = null;
         try {
             String[] proj = new String[] {
@@ -79,30 +98,29 @@ public final class PhotoRepository {
                 MediaStore.Images.Media.DATA,
                 MediaStore.Images.Media.DISPLAY_NAME,
                 MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+                MediaStore.Images.Media.DATE_TAKEN,
                 MediaStore.Images.Media.DATE_MODIFIED,
                 MediaStore.Images.Media.SIZE
             };
-            c = ctx.getContentResolver().query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    proj, null, null,
+            c = ctx.getContentResolver().query(uri, proj,
+                    MediaStore.Images.Media.SIZE + ">0", null,
                     MediaStore.Images.Media.DATE_MODIFIED + " DESC");
             if (c != null) {
                 while (c.moveToNext()) {
-                    long id = c.getLong(0);
                     String path = c.getString(1);
-                    if (path == null || !new File(path).exists()) continue;
-                    String title = c.getString(2);
-                    String bucket = c.getString(3);
-                    long date = c.getLong(4) * 1000L;
-                    long sz = c.getLong(5);
-                    list.add(new PhotoItem(id, path, title, bucket, date, sz));
+                    // Do NOT stat every file here: on large libraries / slow SD cards that
+                    // blocks for many seconds. Missing files simply fail to decode later.
+                    if (path == null || path.length() == 0) continue;
+                    long taken = c.isNull(4) ? 0L : c.getLong(4);
+                    long date = taken > 0 ? taken : c.getLong(5) * 1000L;
+                    list.add(new PhotoItem(c.getLong(0), path, c.getString(2), c.getString(3),
+                            date, c.getLong(6)));
                 }
             }
         } catch (Throwable ignored) {
         } finally {
             if (c != null) c.close();
         }
-        return list;
     }
 
     public static List<AlbumBucket> groupByAlbum(List<PhotoItem> all) {
@@ -155,6 +173,7 @@ public final class PhotoRepository {
         sPool.execute(new Runnable() {
             @Override
             public void run() {
+                if (!key.equals(target.getTag())) return; // cell was recycled; skip stale work
                 Bitmap bmp = null;
                 try {
                     bmp = MediaStore.Images.Thumbnails.getThumbnail(
@@ -163,6 +182,8 @@ public final class PhotoRepository {
                 } catch (Throwable ignored) {}
                 if (bmp == null) {
                     bmp = decodeSampled(item.path, targetPx, targetPx);
+                } else if (!key.equals(target.getTag())) {
+                    return;
                 } else {
                     bmp = applyExifRotation(item.path, bmp);
                 }
@@ -188,11 +209,14 @@ public final class PhotoRepository {
             opts.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(path, opts);
             int sample = 1;
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
             while (opts.outWidth / sample > reqW * 2 || opts.outHeight / sample > reqH * 2) {
                 sample *= 2;
             }
             opts.inJustDecodeBounds = false;
             opts.inSampleSize = sample;
+            opts.inPurgeable = true;
+            opts.inInputShareable = true;
             Bitmap bmp = BitmapFactory.decodeFile(path, opts);
             return applyExifRotation(path, bmp);
         } catch (Throwable t) {

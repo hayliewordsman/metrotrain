@@ -11,6 +11,10 @@ RELEASES="$ROOT/releases"
 
 mkdir -p "$RELEASES"
 
+# Optional: pass app names (e.g. ./build_all.sh MetroPhotos MetroMedia) to build only those.
+WANTED=" $* "
+want() { [ "$WANTED" = "  " ] || [[ "$WANTED" == *" $1 "* ]]; }
+
 build_apk() {
   local name="$1"
   local app_dir="$2"
@@ -92,21 +96,22 @@ build_apk() {
   echo "OK: $RELEASES/$name.apk ($(du -h "$RELEASES/$name.apk" | cut -f1))"
 }
 
-build_apk "MetroLauncher"   "$ROOT/metro-launcher"   ""                                                      "none"     ""
-build_apk "MetroKeyboard"   "$ROOT/metro-keyboard"   "--extra-packages com.android.inputmethod.latin -0 .dict" "ndk"      ""
-build_apk "MetroLockScreen" "$ROOT/metro-lockscreen" ""                                                      "none"     ""
-build_apk "MetroCalculator" "$ROOT/metro-calculator" ""                                                      "none"     "$ROOT/metro-calculator/libs/arity-2.1.2.jar"
-build_apk "MetroMedia"      "$ROOT/metro-media"      ""                                                      "prebuilt" ""
-build_apk "MetroPhotos"     "$ROOT/metro-photos"     ""                                                      "none"     ""
-build_apk "MetroContacts"   "$ROOT/metro-contacts"   ""                                                      "none"     ""
-build_apk "MetroFiles"      "$ROOT/metro-files"      ""                                                      "none"     ""
-build_apk "MetroClock"      "$ROOT/metro-clock"      ""                                                      "none"     ""
-build_apk "MetroNotes"      "$ROOT/metro-notes"      ""                                                      "none"     ""
-build_apk "MetroMaps"       "$ROOT/metro-maps"       ""                                                      "none"     ""
-build_apk "MetroAI"         "$ROOT/metro-ai"         ""                                                      "none"     ""
-build_apk "MetroGram"       "$ROOT/metro-gram"       ""                                                      "prebuilt-armv7" ""
-build_apk "MetroGram-x86"   "$ROOT/metro-gram"       ""                                                      "prebuilt-x86"   ""
+want MetroLauncher && build_apk "MetroLauncher"   "$ROOT/metro-launcher"   ""                                                      "none"     ""
+want MetroKeyboard && build_apk "MetroKeyboard"   "$ROOT/metro-keyboard"   "--extra-packages com.android.inputmethod.latin -0 .dict" "ndk"      ""
+want MetroLockScreen && build_apk "MetroLockScreen" "$ROOT/metro-lockscreen" ""                                                      "none"     ""
+want MetroCalculator && build_apk "MetroCalculator" "$ROOT/metro-calculator" ""                                                      "none"     "$ROOT/metro-calculator/libs/arity-2.1.2.jar"
+want MetroMedia && build_apk "MetroMedia"      "$ROOT/metro-media"      ""                                                      "prebuilt" ""
+want MetroPhotos && build_apk "MetroPhotos"     "$ROOT/metro-photos"     ""                                                      "none"     ""
+want MetroContacts && build_apk "MetroContacts"   "$ROOT/metro-contacts"   ""                                                      "none"     ""
+want MetroFiles && build_apk "MetroFiles"      "$ROOT/metro-files"      ""                                                      "none"     ""
+want MetroClock && build_apk "MetroClock"      "$ROOT/metro-clock"      ""                                                      "none"     ""
+want MetroNotes && build_apk "MetroNotes"      "$ROOT/metro-notes"      ""                                                      "none"     ""
+want MetroMaps && build_apk "MetroMaps"       "$ROOT/metro-maps"       ""                                                      "none"     ""
+want MetroAI && build_apk "MetroAI"         "$ROOT/metro-ai"         ""                                                      "none"     ""
+want MetroGram && build_apk "MetroGram"       "$ROOT/metro-gram"       ""                                                      "prebuilt-armv7" ""
+want MetroGram-x86 && build_apk "MetroGram-x86"   "$ROOT/metro-gram"       ""                                                      "prebuilt-x86"   ""
 
+if want MetroKeyboard-en; then
 echo "=== Building MetroKeyboard-en.apk (Slim English Dictionary, < 3 MB) ==="
 SLIM_STAGE="/tmp/metro-kb-slim-src"
 rm -rf "$SLIM_STAGE"
@@ -115,6 +120,7 @@ cp -a "$ROOT/metro-keyboard/." "$SLIM_STAGE/"
 find "$SLIM_STAGE/res/raw" -type f -name "*.dict" ! -name "main_en.dict" -delete 2>/dev/null || true
 find "$SLIM_STAGE/res" -type f -name "main_*.dict" ! -name "main_en.dict" -delete 2>/dev/null || true
 build_apk "MetroKeyboard-en" "$SLIM_STAGE" "--extra-packages com.android.inputmethod.latin -0 .dict" "prebuilt" ""
+fi
 
 echo "=== All MetroSuite APKs built and verified for Android 4.2.2 (API 17) ==="
 ls -lh "$RELEASES"/*.apk

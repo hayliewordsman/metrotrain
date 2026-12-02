@@ -174,7 +174,7 @@ public class VideoPlayerActivity extends Activity implements SurfaceHolder.Callb
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titleCol.addView(makeText((isLive ? "● LIVE  " : "") + mediaTitle, 17, 0xFFFFFFFF));
+        titleCol.addView(makeText((isLive ? "LIVE  /  " : "") + mediaTitle, 17, 0xFFFFFFFF));
         statusTv = makeText("Loading...", 12, 0xCCFFFFFF);
         titleCol.addView(statusTv);
         topHud.addView(titleCol);

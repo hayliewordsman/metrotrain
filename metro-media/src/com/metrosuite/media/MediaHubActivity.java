@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -24,6 +25,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -31,6 +34,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.metrosuite.theme.MetroFonts;
+import com.metrosuite.theme.MetroGlyphView;
 import com.metrosuite.theme.MetroTheme;
 
 import java.io.File;
@@ -43,7 +47,8 @@ import java.util.Set;
 
 /**
  * Metro Music & Video Hub for Android 4.2.2 (API 17):
- * - Pivot 0: Music (MediaStore Audio + persistent Zune/WP8 Now Playing bar)
+ * - Pivot 0: Music (WP8 collection: artists | albums | songs | playlists | genres, background
+ *   MusicService playback, Now Playing screen + persistent now playing bar)
  * - Pivot 1: Videos (MediaStore + direct .mkv / H.265 / H.264 filesystem scan)
  * - Pivot 2: FAST TV (Canada & USA IPTV featuring CityNews 24/7 + live iptv-org M3U refresh + custom streams)
  * - Pivot 3: MKV Tools (FFmpeg 4.4.5 codec probe + lossless H.264/H.265 Matroska .mkv remuxer)
@@ -55,14 +60,6 @@ public class MediaHubActivity extends Activity {
     private static final int TAB_FAST_TV = 2;
     private static final int TAB_MKV_TOOLS = 3;
 
-    private static final class AudioItem {
-        final String title, artist, album, path;
-        final long durationMs;
-        AudioItem(String title, String artist, String album, String path, long dur) {
-            this.title = title; this.artist = artist; this.album = album; this.path = path; this.durationMs = dur;
-        }
-    }
-
     private static final class VideoItem {
         final String title, path;
         final long sizeBytes;
@@ -71,54 +68,60 @@ public class MediaHubActivity extends Activity {
         }
     }
 
-    private int currentTab = TAB_FAST_TV;
+    private static int currentTab = TAB_MUSIC;
     private String tvCountryFilter = "ALL"; // ALL, CA, US, FAV
     private String tvSearch = "";
 
-    private List<AudioItem> musicList = new ArrayList<AudioItem>();
     private List<VideoItem> videoList = new ArrayList<VideoItem>();
     private List<IptvRepository.Channel> liveChannels = new ArrayList<IptvRepository.Channel>();
 
-    // Persistent Music Player
-    private MediaPlayer musicPlayer;
-    private int playingMusicIndex = -1;
+    // Persistent now playing bar (driven by MusicService)
     private LinearLayout nowPlayingBar;
     private TextView npTitleTv;
-    private TextView npPlayPauseBtn;
-    private SeekBar npSeekBar;
+    private TextView npArtistTv;
+    private ImageView npArt;
+    private MetroGlyphView npPlayGlyph;
+    private long npArtSongId = -2;
+    private MusicCollectionView musicView;
 
     private LinearLayout contentHost;
     private TextView tabMusic, tabVideos, tabFastTv, tabMkv;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
-    private final Runnable musicTick = new Runnable() {
-        @Override
-        public void run() {
-            if (musicPlayer != null && npSeekBar != null) {
-                try {
-                    if (musicPlayer.isPlaying()) {
-                        int dur = musicPlayer.getDuration();
-                        int pos = musicPlayer.getCurrentPosition();
-                        if (dur > 0) npSeekBar.setProgress((pos * 1000) / dur);
-                    }
-                } catch (Throwable ignored) {}
-            }
-            uiHandler.postDelayed(this, 600);
-        }
-    };
-
     private final BroadcastReceiver themeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent != null && "com.metrosuite.media.CONTROL".equals(intent.getAction())) {
-                String cmd = intent.getStringExtra("cmd");
-                if ("play_pause".equals(cmd)) toggleMusicPause();
-                else if ("next".equals(cmd)) stepMusic(1);
-                else if ("prev".equals(cmd)) stepMusic(-1);
-                return;
-            }
             buildChrome();
             renderContent();
+        }
+    };
+
+    private final MusicService.Listener musicListener = new MusicService.Listener() {
+        @Override public void onMusicStateChanged() { updateNowPlayingBar(); }
+    };
+
+    /** Rescan when songs / playlists change in MediaStore (new downloads, SD card mount). */
+    private final ContentObserver audioObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            libraryDirty = true;
+            if (resumed) {
+                // Debounce: the media scanner fires many changes in a row.
+                uiHandler.removeCallbacks(liveReload);
+                uiHandler.postDelayed(liveReload, 2000);
+            }
+        }
+    };
+    private boolean libraryDirty = false;
+    private boolean resumed = false;
+    private final Runnable liveReload = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed || !libraryDirty) return;
+            libraryDirty = false;
+            if (musicView != null) musicView.reloadLibrary(currentTab == TAB_MUSIC);
+            videoList = scanVideos();
+            if (currentTab == TAB_VIDEOS || currentTab == TAB_MKV_TOOLS) renderContent();
         }
     };
 
@@ -128,31 +131,41 @@ public class MediaHubActivity extends Activity {
         reloadLibraries();
         buildChrome();
         renderContent();
-        IntentFilter ctrlFilter = new IntentFilter();
-        ctrlFilter.addAction(MediaThemeReceiver.ACTION_MEDIA_REFRESH);
-        ctrlFilter.addAction("com.metrosuite.media.CONTROL");
-        registerReceiver(themeReceiver, ctrlFilter);
+        registerReceiver(themeReceiver, new IntentFilter(MediaThemeReceiver.ACTION_MEDIA_REFRESH));
+        try {
+            getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, audioObserver);
+            getContentResolver().registerContentObserver(MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI, true, audioObserver);
+        } catch (Throwable ignored) {}
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        uiHandler.post(musicTick);
-        buildChrome();
-        renderContent();
+        resumed = true;
+        MusicService.addListener(musicListener);
+        if (libraryDirty) liveReload.run();
+        updateNowPlayingBar();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        uiHandler.removeCallbacks(musicTick);
+        resumed = false;
+        uiHandler.removeCallbacks(liveReload);
+        MusicService.removeListener(musicListener);
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
         try { unregisterReceiver(themeReceiver); } catch (Throwable ignored) {}
-        releaseMusicPlayer();
+        try { getContentResolver().unregisterContentObserver(audioObserver); } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (currentTab == TAB_MUSIC && musicView != null && musicView.goBack()) return;
+        super.onBackPressed();
     }
 
     @Override
@@ -168,7 +181,6 @@ public class MediaHubActivity extends Activity {
     }
 
     private void reloadLibraries() {
-        musicList = scanAudio();
         videoList = scanVideos();
         if (liveChannels.isEmpty()) {
             liveChannels.addAll(IptvRepository.loadCustomChannels(this));
@@ -193,7 +205,7 @@ public class MediaHubActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView hdr = makeText("MUSIC + VIDEOS + FAST TV", 13, accent);
+        TextView hdr = makeText("MUSIC + VIDEOS", 13, accent);
         hdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(hdr);
 
@@ -211,13 +223,13 @@ public class MediaHubActivity extends Activity {
         LinearLayout pivot = new LinearLayout(this);
         pivot.setOrientation(LinearLayout.HORIZONTAL);
         pivot.setPadding(0, dp(2), 0, dp(10));
-        tabFastTv = makeTab("fast tv", TAB_FAST_TV);
-        tabVideos = makeTab("videos", TAB_VIDEOS);
         tabMusic = makeTab("music", TAB_MUSIC);
+        tabVideos = makeTab("videos", TAB_VIDEOS);
+        tabFastTv = makeTab("fast tv", TAB_FAST_TV);
         tabMkv = makeTab("mkv", TAB_MKV_TOOLS);
-        pivot.addView(tabFastTv);
-        pivot.addView(tabVideos);
         pivot.addView(tabMusic);
+        pivot.addView(tabVideos);
+        pivot.addView(tabFastTv);
         pivot.addView(tabMkv);
         root.addView(pivot);
 
@@ -227,66 +239,54 @@ public class MediaHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(contentHost);
 
-        // Persistent Now Playing Bar (visible when music is active)
+        // Persistent now playing bar (visible while MusicService has a track)
         nowPlayingBar = new LinearLayout(this);
-        nowPlayingBar.setOrientation(LinearLayout.VERTICAL);
+        nowPlayingBar.setOrientation(LinearLayout.HORIZONTAL);
+        nowPlayingBar.setGravity(Gravity.CENTER_VERTICAL);
         nowPlayingBar.setBackgroundColor(surface);
-        nowPlayingBar.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingBar.setVisibility(playingMusicIndex >= 0 ? View.VISIBLE : View.GONE);
-
-        LinearLayout npRow = new LinearLayout(this);
-        npRow.setOrientation(LinearLayout.HORIZONTAL);
-        npRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        String npLabel = (playingMusicIndex >= 0 && playingMusicIndex < musicList.size())
-                ? (musicList.get(playingMusicIndex).title + " — " + musicList.get(playingMusicIndex).artist)
-                : "";
-        npTitleTv = makeText(npLabel, 14, fg);
-        npTitleTv.setSingleLine(true);
-        npTitleTv.setEllipsize(TextUtils.TruncateAt.END);
-        npTitleTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        npRow.addView(npTitleTv);
-
-        TextView prevBtn = makeText("‹‹", 18, fg);
-        prevBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-        prevBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { stepMusic(-1); }
-        });
-        npRow.addView(prevBtn);
-
-        npPlayPauseBtn = makeText((musicPlayer != null && musicPlayer.isPlaying()) ? "pause" : "play", 14, onAccent);
-        npPlayPauseBtn.setBackgroundColor(accent);
-        npPlayPauseBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        npPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleMusicPause(); }
-        });
-        npRow.addView(npPlayPauseBtn);
-
-        TextView nextBtn = makeText("››", 18, fg);
-        nextBtn.setPadding(dp(10), dp(4), dp(4), dp(4));
-        nextBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { stepMusic(1); }
-        });
-        npRow.addView(nextBtn);
-        nowPlayingBar.addView(npRow);
-
-        npSeekBar = new SeekBar(this);
-        npSeekBar.setMax(1000);
-        npSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar s) {
-                if (musicPlayer != null) {
-                    try {
-                        int dur = musicPlayer.getDuration();
-                        if (dur > 0) musicPlayer.seekTo((dur * s.getProgress()) / 1000);
-                    } catch (Throwable ignored) {}
-                }
+        nowPlayingBar.setPadding(0, 0, dp(6), 0);
+        LinearLayout.LayoutParams nblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+        nblp.topMargin = dp(8);
+        nowPlayingBar.setLayoutParams(nblp);
+        nowPlayingBar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MediaHubActivity.this, NowPlayingActivity.class));
             }
         });
-        nowPlayingBar.addView(npSeekBar);
+
+        FrameLayout artTile = new FrameLayout(this);
+        artTile.setBackgroundColor(accent);
+        artTile.addView(new MetroGlyphView(this, MetroGlyphView.GLYPH_MUSIC_NOTE, onAccent),
+                new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        npArt = new ImageView(this);
+        npArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artTile.addView(npArt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        atlp.rightMargin = dp(12);
+        nowPlayingBar.addView(artTile, atlp);
+        npArtSongId = -2;
+
+        LinearLayout npText = new LinearLayout(this);
+        npText.setOrientation(LinearLayout.VERTICAL);
+        npText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        npTitleTv = makeText("", 16, fg);
+        npTitleTv.setSingleLine(true);
+        npTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        npArtistTv = makeText("", 13, fgSub);
+        npArtistTv.setSingleLine(true);
+        npArtistTv.setEllipsize(TextUtils.TruncateAt.END);
+        npText.addView(npTitleTv);
+        npText.addView(npArtistTv);
+        nowPlayingBar.addView(npText);
+
+        nowPlayingBar.addView(makeBarGlyph(MetroGlyphView.GLYPH_PREV, fg, MusicService.ACTION_PREV));
+        npPlayGlyph = makeBarGlyph(MetroGlyphView.GLYPH_PLAY, fg, MusicService.ACTION_TOGGLE);
+        nowPlayingBar.addView(npPlayGlyph);
+        nowPlayingBar.addView(makeBarGlyph(MetroGlyphView.GLYPH_NEXT, fg, MusicService.ACTION_NEXT));
         root.addView(nowPlayingBar);
+        updateNowPlayingBar();
 
         setContentView(root);
         updateTabColors();
@@ -345,7 +345,7 @@ public class MediaHubActivity extends Activity {
         controls.addView(makeChip("Favs", "FAV", accent, onAccent, surface, fg));
         controls.addView(makeGap(6));
 
-        TextView syncBtn = makeText("↻ iptv-org", 13, onAccent);
+        TextView syncBtn = makeText("refresh iptv-org", 13, onAccent);
         syncBtn.setBackgroundColor(accent);
         syncBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
         syncBtn.setOnClickListener(new View.OnClickListener() {
@@ -452,8 +452,9 @@ public class MediaHubActivity extends Activity {
             row.addView(info);
 
             final boolean isFav = favs.contains(ch.url);
-            TextView star = makeText(isFav ? "★" : "☆", 20, isFav ? accent : fgSub);
-            star.setPadding(dp(10), dp(4), dp(6), dp(4));
+            MetroGlyphView star = new MetroGlyphView(this,
+                    isFav ? MetroGlyphView.GLYPH_STAR : MetroGlyphView.GLYPH_STAR_OUTLINE, isFav ? accent : fgSub);
+            star.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
             star.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -635,42 +636,42 @@ public class MediaHubActivity extends Activity {
                 }).show();
     }
 
-    // --- TAB 3: MUSIC (AOSP MEDIASTORE + ZUNE NOW PLAYING) ---
+    // --- TAB 1: MUSIC (WP8 COLLECTION + BACKGROUND MUSIC SERVICE) ---
     private void renderMusicTab() {
-        int accent = MetroTheme.getAccentColor(this);
-        int surface = MetroTheme.getSurfaceColor(this);
-        int fg = MetroTheme.getPrimaryTextColor(this);
-        int fgSub = MetroTheme.getSecondaryTextColor(this);
-
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list);
-        contentHost.addView(scroll, new LinearLayout.LayoutParams(
+        // Recreate on theme / orientation changes; otherwise keep the drill-down state.
+        musicView = new MusicCollectionView(this);
+        contentHost.addView(musicView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
 
-        if (musicList.isEmpty()) {
-            list.addView(makeText("No music tracks found on device storage.", 16, fgSub));
+    private MetroGlyphView makeBarGlyph(int glyph, int color, final String action) {
+        MetroGlyphView g = new MetroGlyphView(this, glyph, color);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        g.setLayoutParams(lp);
+        g.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { MusicService.command(MediaHubActivity.this, action); }
+        });
+        return g;
+    }
+
+    private void updateNowPlayingBar() {
+        if (nowPlayingBar == null) return;
+        MusicService svc = MusicService.get();
+        MusicLibrary.Song s = svc != null ? svc.getCurrentSong() : null;
+        if (s == null) {
+            nowPlayingBar.setVisibility(View.GONE);
             return;
         }
-        for (int i = 0; i < musicList.size(); i++) {
-            final int idx = i;
-            AudioItem a = musicList.get(i);
-            boolean active = (idx == playingMusicIndex);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackgroundColor(active ? MetroTheme.withAlpha(accent, 45) : surface);
-            row.setPadding(dp(12), dp(9), dp(12), dp(9));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(5);
-            row.setLayoutParams(rlp);
-            row.addView(makeText(a.title, 17, active ? accent : fg));
-            row.addView(makeText(a.artist, 13, fgSub));
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { playMusicAt(idx); }
-            });
-            list.addView(row);
+        nowPlayingBar.setVisibility(View.VISIBLE);
+        npTitleTv.setText(s.title);
+        npArtistTv.setText(s.artist);
+        npPlayGlyph.setGlyph(svc.isPlaying() ? MetroGlyphView.GLYPH_PAUSE : MetroGlyphView.GLYPH_PLAY,
+                MetroTheme.getPrimaryTextColor(this));
+        if (svc.getCurrentArt() != null) {
+            npArt.setImageBitmap(svc.getCurrentArt());
+            npArtSongId = s.id;
+        } else if (npArtSongId != s.id) {
+            npArt.setImageDrawable(null);
         }
     }
 
@@ -739,7 +740,7 @@ public class MediaHubActivity extends Activity {
                 });
                 row.addView(probe);
 
-                TextView mkvBtn = makeText("→ .mkv", 13, onAccent);
+                TextView mkvBtn = makeText("to .mkv", 13, onAccent);
                 mkvBtn.setBackgroundColor(accent);
                 mkvBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
                 mkvBtn.setOnClickListener(new View.OnClickListener() {
@@ -779,126 +780,14 @@ public class MediaHubActivity extends Activity {
     }
 
     private void launchVideoPlayer(String url, String title, boolean isLive, boolean forceFfmpeg) {
-        if (musicPlayer != null && musicPlayer.isPlaying()) {
-            try { musicPlayer.pause(); } catch (Throwable ignored) {}
-        }
+        MusicService svc = MusicService.get();
+        if (svc != null && svc.isPlaying()) svc.pause();
         Intent i = new Intent(this, VideoPlayerActivity.class);
         i.putExtra(VideoPlayerActivity.EXTRA_URL, url);
         i.putExtra(VideoPlayerActivity.EXTRA_TITLE, title);
         i.putExtra(VideoPlayerActivity.EXTRA_IS_LIVE, isLive);
         i.putExtra(VideoPlayerActivity.EXTRA_FORCE_FFMPEG, forceFfmpeg);
         startActivity(i);
-    }
-
-    private void playMusicAt(int index) {
-        if (index < 0 || index >= musicList.size()) return;
-        releaseMusicPlayer();
-        AudioItem item = musicList.get(index);
-        try {
-            musicPlayer = new MediaPlayer();
-            musicPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            musicPlayer.setDataSource(item.path);
-            musicPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override public void onCompletion(MediaPlayer mp) { stepMusic(1); }
-            });
-            musicPlayer.prepare();
-            musicPlayer.start();
-            playingMusicIndex = index;
-            if (nowPlayingBar != null) nowPlayingBar.setVisibility(View.VISIBLE);
-            if (npTitleTv != null) npTitleTv.setText(item.title + " — " + item.artist);
-            if (npPlayPauseBtn != null) npPlayPauseBtn.setText("pause");
-            broadcastNowPlaying(item, true);
-            renderContent();
-        } catch (Throwable t) {
-            Toast.makeText(this, "Cannot play " + item.title, Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void broadcastNowPlaying(AudioItem item, boolean playing) {
-        if (item == null) return;
-        String[] actions = new String[] {
-            "com.android.music.metachanged",
-            "com.android.music.playstatechanged",
-            "com.metrosuite.media.METACHANGED"
-        };
-        for (String act : actions) {
-            Intent i = new Intent(act);
-            i.putExtra("track", item.title);
-            i.putExtra("artist", item.artist);
-            i.putExtra("album", item.album);
-            i.putExtra("playing", playing);
-            i.putExtra("file_path", item.path);
-            sendBroadcast(i);
-        }
-    }
-
-    private void toggleMusicPause() {
-        if (musicPlayer == null) return;
-        try {
-            boolean nowPlaying;
-            if (musicPlayer.isPlaying()) {
-                musicPlayer.pause();
-                npPlayPauseBtn.setText("play");
-                nowPlaying = false;
-            } else {
-                musicPlayer.start();
-                npPlayPauseBtn.setText("pause");
-                nowPlaying = true;
-            }
-            if (playingMusicIndex >= 0 && playingMusicIndex < musicList.size()) {
-                broadcastNowPlaying(musicList.get(playingMusicIndex), nowPlaying);
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private void stepMusic(int delta) {
-        if (musicList.isEmpty()) return;
-        int next = playingMusicIndex + delta;
-        if (next < 0) next = musicList.size() - 1;
-        if (next >= musicList.size()) next = 0;
-        playMusicAt(next);
-    }
-
-    private void releaseMusicPlayer() {
-        if (musicPlayer != null) {
-            try { musicPlayer.stop(); } catch (Throwable ignored) {}
-            try { musicPlayer.release(); } catch (Throwable ignored) {}
-            musicPlayer = null;
-        }
-    }
-
-    private List<AudioItem> scanAudio() {
-        List<AudioItem> out = new ArrayList<AudioItem>();
-        Cursor c = null;
-        try {
-            c = getContentResolver().query(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    new String[] {
-                        MediaStore.Audio.Media.TITLE,
-                        MediaStore.Audio.Media.ARTIST,
-                        MediaStore.Audio.Media.ALBUM,
-                        MediaStore.Audio.Media.DATA,
-                        MediaStore.Audio.Media.DURATION
-                    },
-                    MediaStore.Audio.Media.IS_MUSIC + "!=0", null,
-                    MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC");
-            if (c != null) {
-                while (c.moveToNext()) {
-                    String path = c.getString(3);
-                    if (path != null && new File(path).exists()) {
-                        out.add(new AudioItem(
-                                c.getString(0) != null ? c.getString(0) : new File(path).getName(),
-                                c.getString(1) != null ? c.getString(1) : "Unknown Artist",
-                                c.getString(2) != null ? c.getString(2) : "",
-                                path, c.getLong(4)));
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (c != null) c.close();
-        }
-        return out;
     }
 
     private List<VideoItem> scanVideos() {
