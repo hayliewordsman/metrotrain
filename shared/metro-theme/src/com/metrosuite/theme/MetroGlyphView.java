@@ -35,6 +35,9 @@ public class MetroGlyphView extends View {
     public static final int GLYPH_ARROW_RIGHT = 20;
     public static final int GLYPH_MUSIC_NOTE = 21;
     public static final int GLYPH_BACK = 22;
+    public static final int GLYPH_FOLDER = 23;
+    public static final int GLYPH_CHECK = 24;
+    public static final int GLYPH_CLOSE = 25;
 
     private int glyphType;
     private int color;
@@ -273,6 +276,36 @@ public class MetroGlyphView extends View {
                 c.drawLine(cx - r * 0.45f + headR, cy + r * 0.55f, cx - r * 0.45f + headR, cy - r * 0.75f, paint);
                 c.drawLine(cx + r * 0.6f + headR, cy + r * 0.35f, cx + r * 0.6f + headR, cy - r * 0.95f, paint);
                 c.drawLine(cx - r * 0.45f + headR, cy - r * 0.75f, cx + r * 0.6f + headR, cy - r * 0.95f, paint);
+                break;
+            }
+            case GLYPH_FOLDER: {
+                paint.setStyle(Paint.Style.FILL);
+                float fw = r * 1.05f, fh = r * 0.78f;
+                path.reset();
+                path.moveTo(cx - fw, cy - fh);
+                path.lineTo(cx - fw * 0.25f, cy - fh);
+                path.lineTo(cx - fw * 0.05f, cy - fh * 0.72f);
+                path.lineTo(cx + fw, cy - fh * 0.72f);
+                path.lineTo(cx + fw, cy + fh);
+                path.lineTo(cx - fw, cy + fh);
+                path.close();
+                c.drawPath(path, paint);
+                break;
+            }
+            case GLYPH_CHECK: {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                path.reset();
+                path.moveTo(cx - r * 0.75f, cy);
+                path.lineTo(cx - r * 0.2f, cy + r * 0.55f);
+                path.lineTo(cx + r * 0.8f, cy - r * 0.6f);
+                c.drawPath(path, paint);
+                break;
+            }
+            case GLYPH_CLOSE: {
+                paint.setStyle(Paint.Style.STROKE);
+                c.drawLine(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f, paint);
+                c.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.7f, cy - r * 0.7f, paint);
                 break;
             }
             case GLYPH_PLUS: {
