@@ -506,7 +506,7 @@ public class LauncherActivity extends Activity {
             iconBox.setLayoutParams(ibLp);
 
             ImageView iv = new ImageView(this);
-            if (app.icon != null) iv.setImageDrawable(app.icon);
+            if (app.hasIcon()) iv.setImageDrawable(app.newIcon(getResources()));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setAdjustViewBounds(true);
             FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER);
@@ -769,7 +769,7 @@ public class LauncherActivity extends Activity {
             FrameLayout slot = new FrameLayout(this);
             slot.setLayoutParams(new LinearLayout.LayoutParams(dp(48), taskbarH));
             ImageView iv = new ImageView(this);
-            if (info.icon != null) iv.setImageDrawable(info.icon);
+            if (info.hasIcon()) iv.setImageDrawable(info.newIcon(getResources()));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setAdjustViewBounds(true);
             slot.addView(iv, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
@@ -853,9 +853,9 @@ public class LauncherActivity extends Activity {
 
         FrameLayout iconPlate = new FrameLayout(this);
         iconPlate.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
-        if (TileModel.TYPE_APP.equals(item.type) && app != null && app.icon != null) {
+        if (TileModel.TYPE_APP.equals(item.type) && app != null && app.hasIcon()) {
             ImageView iv = new ImageView(this);
-            iv.setImageDrawable(app.icon);
+            iv.setImageDrawable(app.newIcon(getResources()));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setAdjustViewBounds(true);
             iconPlate.addView(iv, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
@@ -1021,7 +1021,7 @@ public class LauncherActivity extends Activity {
                 ilp.rightMargin = dp(10);
                 ib.setLayoutParams(ilp);
                 ImageView iv = new ImageView(this);
-                if (app.icon != null) iv.setImageDrawable(app.icon);
+                if (app.hasIcon()) iv.setImageDrawable(app.newIcon(getResources()));
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 iv.setAdjustViewBounds(true);
                 ib.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));

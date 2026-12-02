@@ -5,6 +5,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.app.ActivityManager;
+import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 
 import java.text.Collator;
@@ -23,15 +28,75 @@ public final class AppInfo {
     public final String label;
     public final String packageName;
     public final String className;
-    public final Drawable icon;
+    /**
+     * Icon pre-rendered into its own square bitmap. Never hand the PackageManager Drawable to
+     * views directly: one Drawable instance has one set of bounds, so sharing it between the
+     * Start tile, All Apps, taskbar and overlay made icons draw at another view's size and
+     * spill outside their tiles.
+     */
+    public final Bitmap iconBitmap;
     public final char sectionLetter;
 
-    public AppInfo(String label, String packageName, String className, Drawable icon) {
+    public AppInfo(String label, String packageName, String className, Bitmap iconBitmap) {
         this.label = label != null ? label : packageName;
         this.packageName = packageName;
         this.className = className;
-        this.icon = icon;
+        this.iconBitmap = iconBitmap;
         this.sectionLetter = computeSection(this.label);
+    }
+
+    public boolean hasIcon() {
+        return iconBitmap != null;
+    }
+
+    /** A fresh Drawable for one view (each view gets its own bounds). */
+    public Drawable newIcon(Resources res) {
+        if (iconBitmap == null) return null;
+        BitmapDrawable d = new BitmapDrawable(res, iconBitmap);
+        d.setFilterBitmap(true);
+        return d;
+    }
+
+    /** Renders any icon (odd sizes, non-square, nine-patch, state lists) into a centred square. */
+    static Bitmap normalizeIcon(Drawable d, int size) {
+        if (d == null || size <= 0) return null;
+        try {
+            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            int iw = d.getIntrinsicWidth();
+            int ih = d.getIntrinsicHeight();
+            if (iw <= 0 || ih <= 0) {
+                iw = size;
+                ih = size;
+            }
+            float scale = Math.min(size / (float) iw, size / (float) ih);
+            int w = Math.max(1, Math.round(iw * scale));
+            int h = Math.max(1, Math.round(ih * scale));
+            int l = (size - w) / 2;
+            int t = (size - h) / 2;
+            Drawable copy = d.getConstantState() != null ? d.getConstantState().newDrawable().mutate() : d;
+            copy.setBounds(l, t, l + w, t + h);
+            copy.draw(c);
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Drawable loadHiResIcon(PackageManager pm, ResolveInfo ri, int density) {
+        try {
+            int res = ri.getIconResource();
+            if (res != 0 && density > 0) {
+                Resources r = pm.getResourcesForApplication(ri.activityInfo.applicationInfo);
+                Drawable d = r.getDrawableForDensity(res, density);
+                if (d != null) return d;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            return ri.loadIcon(pm);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public String componentKey() {
@@ -60,6 +125,16 @@ public final class AppInfo {
         List<ResolveInfo> resolved = pm.queryIntentActivities(mainIntent, 0);
         List<AppInfo> apps = new ArrayList<AppInfo>();
         String selfPkg = context.getPackageName();
+        int density = 0;
+        int size = 0;
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            density = am.getLauncherLargeIconDensity();
+            size = am.getLauncherLargeIconSize();
+        } catch (Throwable ignored) {}
+        float dpi = context.getResources().getDisplayMetrics().density;
+        // Big enough for medium/wide Start tiles, capped to keep memory low on 1 GB tablets.
+        size = Math.min(Math.max(size, Math.round(72 * dpi)), 192);
 
         if (resolved != null) {
             for (ResolveInfo ri : resolved) {
@@ -71,10 +146,7 @@ public final class AppInfo {
                     continue;
                 }
                 CharSequence lbl = ri.loadLabel(pm);
-                Drawable ic = null;
-                try {
-                    ic = ri.loadIcon(pm);
-                } catch (Throwable ignored) {}
+                Bitmap ic = normalizeIcon(loadHiResIcon(pm, ri, density), size);
                 apps.add(new AppInfo(lbl != null ? lbl.toString() : pkg, pkg, cls, ic));
             }
         }

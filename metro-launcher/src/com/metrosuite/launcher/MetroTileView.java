@@ -26,6 +26,8 @@ public class MetroTileView extends View {
 
     private final TileModel.Tile tile;
     private final AppInfo appInfo;
+    private final android.graphics.Rect iconDst = new android.graphics.Rect();
+    private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private int unreadCount;
     private String latestMsgTitle;
     private String latestMsgBody;
@@ -219,14 +221,17 @@ public class MetroTileView extends View {
     }
 
     private void drawAppTile(Canvas canvas, int w, int h, float d, float pad, int fg, Typeface light) {
-        Drawable icon = (appInfo != null) ? appInfo.icon : null;
+        android.graphics.Bitmap icon = (appInfo != null) ? appInfo.iconBitmap : null;
         int iconSize = Math.round(Math.min(w, h) * (tile.size == TileModel.SIZE_SMALL ? 0.52f : 0.42f));
-        if (icon != null) {
+        if (icon != null && !icon.isRecycled()) {
             int cx = w / 2;
             int cy = (tile.size == TileModel.SIZE_SMALL) ? h / 2 : Math.round(h * 0.43f);
             int half = iconSize / 2;
-            icon.setBounds(cx - half, cy - half, cx + half, cy + half);
-            icon.draw(canvas);
+            iconDst.set(cx - half, cy - half, cx + half, cy + half);
+            canvas.save();
+            canvas.clipRect(0, 0, w, h);
+            canvas.drawBitmap(icon, null, iconDst, iconPaint);
+            canvas.restore();
         } else {
             // Crisp initial glyph fallback
             String init = (tile.title != null && tile.title.length() > 0)
